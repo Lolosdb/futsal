@@ -1,9 +1,9 @@
-const CACHE_NAME = 'futsal-live-v74';
+const CACHE_NAME = 'futsal-live-v75';
 const NETWORK_TIMEOUT_MS = 1800;
 const ASSETS = [
   './',
   './index.html',
-  './manifest.webmanifest?v=2',
+  './manifest.webmanifest?v=3',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/apple-touch-icon.png',
