@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0F172A" />
   <title>Futsal — Control de Partido</title>
-  <link rel="manifest" href="./manifest.webmanifest?v=3" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="./manifest.webmanifest?v=4" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png?v=4" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png?v=4" />
   <link rel="stylesheet" href="./css/tokens.css?v=2" />
-  <link rel="stylesheet" href="./css/layout.css?v=34" />
-  <link rel="stylesheet" href="./css/components.css?v=62" />
+  <link rel="stylesheet" href="./css/layout.css?v=37" />
+  <link rel="stylesheet" href="./css/components.css?v=66" />
 </head>
 <body>
   <div class="orientation-hint">
@@ -19,7 +19,7 @@
 
   <div class="app-shell">
     <!-- Navegación global -->
-    <header class="top-nav">
+    <header class="top-nav" id="top-nav">
       <div class="brand-chip" id="nav-brand">
         <span id="nav-team-kit" class="kit-mini"></span>
         <span id="nav-team-name">Nuestro Equipo</span>
@@ -35,8 +35,10 @@
       <div class="nav-actions">
         <button type="button" class="offline-pill pending" id="offline-status-pill" title="Comprobando modo offline" aria-label="Comprobando modo offline">…</button>
         <button class="btn btn-sm btn-ghost" id="btn-quick-backup" title="Exportar/Importar copia JSON">Backup</button>
+        <button type="button" class="nav-close-btn" id="btn-nav-close" title="Ocultar menú" aria-label="Ocultar menú">✕</button>
       </div>
     </header>
+    <div id="live-nav-backdrop" class="live-nav-backdrop" aria-hidden="true"></div>
 
     <main class="view-container">
       <!-- 1. PANTALLA PARTIDO EN VIVO -->
@@ -73,9 +75,9 @@
   <script defer src="./js/ui-kit.js?v=7"></script>
   <script defer src="./js/ui-squad.js?v=25"></script>
   <script defer src="./js/ui-matches.js?v=30"></script>
-  <script defer src="./js/ui-live.js?v=45"></script>
+  <script defer src="./js/ui-live.js?v=48"></script>
   <script defer src="./js/ui-timeline.js?v=8"></script>
   <script defer src="./js/ui-stats.js?v=9"></script>
-  <script defer src="./js/app.js?v=10"></script>
+  <script defer src="./js/app.js?v=11"></script>
 </body>
 </html>

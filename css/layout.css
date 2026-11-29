@@ -136,6 +136,76 @@ body {
   border-radius: var(--radius-pill);
 }
 
+.nav-close-btn {
+  display: none;
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
+  color: #F8FAFC;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.08s ease;
+}
+
+.nav-close-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.nav-close-btn:active {
+  transform: scale(0.94);
+}
+
+.live-nav-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background: rgba(2, 6, 23, 0.45);
+  backdrop-filter: blur(1.5px);
+}
+
+/* Modo pantalla completa operativa en Partido en Vivo (con partido activo) */
+.app-shell.live-immersive {
+  position: relative;
+}
+
+.app-shell.live-immersive .top-nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  transform: translateY(-115%);
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.55);
+  transition: transform 0.18s ease, opacity 0.16s ease;
+}
+
+.app-shell.live-immersive.nav-open .top-nav {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app-shell.live-immersive.nav-open .nav-close-btn {
+  display: inline-flex;
+}
+
+.app-shell.live-immersive.nav-open .live-nav-backdrop {
+  display: block;
+}
+
 .offline-pill {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -209,36 +279,42 @@ body {
 
 /* Vista Partido en Vivo sin scroll externo en tablet (lienzo pizarra sobrio) */
 #view-live.active {
-  padding: 10px;
-  gap: 10px;
+  padding: 6px 8px 8px;
+  gap: 7px;
   overflow: hidden;
   background: linear-gradient(180deg, var(--bg-live-canvas-start) 0%, var(--bg-live-canvas-end) 100%);
 }
 
-/* Cabecera del partido en vivo */
+/* Cabecera del partido en vivo (sin doble marco: tarjetas apoyadas directo sobre el lienzo) */
 .live-header {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  background: linear-gradient(135deg, #162238 0%, var(--bg-header) 100%);
+  gap: 6px;
+  background: transparent;
   color: var(--text-inverse);
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  border-radius: var(--radius-md);
-  padding: 8px 14px;
-  box-shadow: var(--shadow-md);
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
   flex-shrink: 0;
 }
 
-/* Cuerpo 3 columnas: Izquierda (Pista + Banquillo), Centro-Derecha (Ataque + Defensa), Extrema Derecha (Globales) */
+/* Cuerpo 3 columnas: Izquierda (Pista + Banquillo), Centro (Equipo Global), Derecha (Ataque + Defensa) */
 .live-grid {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(280px, 1.04fr) minmax(350px, 1.48fr) minmax(140px, 0.48fr);
-  gap: 10px;
+  grid-template-columns: minmax(275px, 1.02fr) minmax(134px, 0.44fr) minmax(360px, 1.54fr);
+  grid-template-areas: "players global actions";
+  gap: 8px 10px;
+}
+
+.live-grid.is-finished {
+  grid-template-areas: "players finished finished";
 }
 
 .live-col-players {
+  grid-area: players;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -246,6 +322,7 @@ body {
 }
 
 .live-col-actions {
+  grid-area: actions;
   position: relative;
   display: grid;
   grid-template-rows: 1.45fr 1fr;
@@ -254,6 +331,7 @@ body {
 }
 
 .live-col-global {
+  grid-area: global;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -336,7 +414,7 @@ body {
   }
 
   .live-header {
-    padding: 6px 10px;
+    padding: 0;
     gap: 5px;
   }
 
@@ -362,12 +440,13 @@ body {
 /* Tablets más estrechas en vivo */
 @media (max-width: 1020px) {
   .live-header {
-    padding: 7px 10px;
+    padding: 0;
     gap: 6px;
   }
 
   .live-grid {
-    grid-template-columns: minmax(250px, 1.1fr) minmax(260px, 1.3fr) minmax(115px, 0.5fr);
+    grid-template-columns: minmax(245px, 1.06fr) minmax(112px, 0.45fr) minmax(270px, 1.39fr);
+    gap: 8px;
   }
 }
 
@@ -415,6 +494,17 @@ body {
   }
 }
 
+@media (max-width: 480px) {
+  .nav-tabs {
+    gap: 5px;
+  }
+
+  .nav-tab {
+    padding: 6px 9px;
+    font-size: 0.77rem;
+  }
+}
+
 /* Aviso si el usuario entra en vertical en un móvil estrecho */
 .orientation-hint {
   display: none;
@@ -450,8 +540,18 @@ body {
   .live-grid {
     flex: 0 0 auto;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "players"
+      "actions"
+      "global";
     min-height: auto;
     gap: 8px;
+  }
+
+  .live-grid.is-finished {
+    grid-template-areas:
+      "players"
+      "finished";
   }
 
   .live-col-actions {

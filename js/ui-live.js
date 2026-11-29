@@ -197,9 +197,18 @@
   }
 
   function foulClass(count) {
-    if (count >= 5) return 'foul-danger';
+    if (count > 5) return 'foul-danger';
+    if (count === 5) return 'foul-limit';
     if (count === 4) return 'foul-warn';
     return '';
+  }
+
+  function buildFoulPillContent(count) {
+    const n = Math.max(0, Number(count) || 0);
+    if (n > 5) {
+      return `<span>${n}</span><span class="foul-bonus-tag">10m</span>`;
+    }
+    return `<span>${n}</span>`;
   }
 
   function getPhaseLabel(status) {
@@ -232,12 +241,22 @@
   }
 
   function buildFoulDotsHtml(count, side) {
-    const order = side === 'home' ? [5, 4, 3, 2, 1] : [1, 2, 3, 4, 5];
-    return `<div class="foul-dots" aria-hidden="true">${order
+    const n = Math.max(0, Number(count) || 0);
+    const totalDots = Math.max(5, n);
+    const slots = [];
+    for (let i = 1; i <= totalDots; i += 1) {
+      slots.push(i);
+    }
+    const order = side === 'home' ? slots.reverse() : slots;
+    const extraCls = totalDots > 7 ? ' is-many' : '';
+
+    return `<div class="foul-dots is-${side}${extraCls}" aria-hidden="true">${order
       .map((slot) => {
         let cls = 'foul-dot';
-        if (count >= slot) {
-          cls += slot === 5 ? ' is-danger' : ' is-warn';
+        if (slot <= 5) {
+          if (n >= slot) cls += ' is-warn';
+        } else {
+          cls += ' is-danger';
         }
         return `<span class="${cls}"></span>`;
       })
@@ -567,8 +586,23 @@
       <!-- CABECERA SUPERIOR (3 COLUMNAS COMPACTAS) -->
       <header class="live-header">
         <div class="live-header-grid">
-          <!-- IZQUIERDA: Reloj con iconos arriba + Jornada abajo -->
+          <!-- IZQUIERDA: Jornada + Menú arriba, Reloj con iconos abajo -->
           <div class="header-col-left">
+            <div class="match-meta-badge">
+              <button type="button" id="btn-live-menu" class="btn-live-menu" title="Abrir menú de navegación" aria-label="Abrir menú de navegación" aria-expanded="false" aria-controls="top-nav">
+                <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                  <path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13"/>
+                </svg>
+              </button>
+              <div class="match-meta-info">
+                <span class="meta-dot-indicator" aria-hidden="true"></span>
+                <span class="meta-jornada">${escapeHtml(match.title)}</span>
+                <span class="meta-dot">·</span>
+                <span class="meta-phase">${phaseLabel}</span>
+                <span class="meta-paused-pill" id="meta-paused-pill" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
+              </div>
+            </div>
+
             <div class="clock-panel">
               <div id="live-clock-display" class="clock-display ${live.clock.running ? 'running' : ''} ${isFinished ? 'readonly' : ''}" title="${isFinished ? 'Partido finalizado' : 'Tocar para ajustar tiempo manualmente'}">
                 ${global.FutsalTimer.formatClock(remMs)}
@@ -582,14 +616,6 @@
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 3h3v10H4V3zm5 0h3v10H9V3z"/></svg>
                 </button>
               </div>
-            </div>
-
-            <div class="match-meta-badge">
-              <span class="meta-dot-indicator" aria-hidden="true"></span>
-              <span class="meta-jornada">${escapeHtml(match.title)}</span>
-              <span class="meta-dot">·</span>
-              <span class="meta-phase">${phaseLabel}</span>
-              <span class="meta-paused-pill" id="meta-paused-pill" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
             </div>
           </div>
 
@@ -616,13 +642,13 @@
 
               <div class="foul-slot is-home">
                 ${buildFoulDotsHtml(ourFouls, 'home')}
-                <span class="foul-pill ${foulClass(ourFouls)}" title="Faltas ${escapeHtml(settings.teamName)} (${activeHalf}.ª parte)">${ourFouls}</span>
+                <span class="foul-pill ${foulClass(ourFouls)}" title="Faltas ${escapeHtml(settings.teamName)} (${activeHalf}.ª parte)${ourFouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(ourFouls)}</span>
               </div>
 
               <div class="foul-label-center" id="foul-center-slot">FALTAS</div>
 
               <div class="foul-slot is-away">
-                <span class="foul-pill ${foulClass(oppFouls)}" title="Faltas ${escapeHtml(match.opponentName)} (${activeHalf}.ª parte)">${oppFouls}</span>
+                <span class="foul-pill ${foulClass(oppFouls)}" title="Faltas ${escapeHtml(match.opponentName)} (${activeHalf}.ª parte)${oppFouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(oppFouls)}</span>
                 ${buildFoulDotsHtml(oppFouls, 'away')}
               </div>
             </div>
@@ -796,7 +822,7 @@
           isFinished
             ? finishedSummaryHtml
             : `
-        <!-- COLUMNA CENTRAL-DERECHA: ATAQUE (VERDE) Y DEFENSA/PORTERÍA (ROJO) -->
+        <!-- COLUMNA DERECHA (EN TABLET): ATAQUE (VERDE) Y DEFENSA/PORTERÍA (ROJO) -->
         <div class="live-col-actions ${pinnedPlayer ? 'has-pinned' : ''}">
           <!-- ZONA ATAQUE (VERDE CLARO) -->
           <div class="panel-box zone-attack">
@@ -806,34 +832,34 @@
             </div>
             <div class="attack-grid">
               <!-- Fila 1 -->
-              <button type="button" class="action-btn act-zone-pos" data-action="pass_ok">
-                PASE ACERTADO
-              </button>
               <button type="button" class="action-btn act-zone-pos" data-action="shot_on">
                 TIRO A PUERTA
               </button>
               <button type="button" class="action-btn act-zone-pos" data-action="dribble_ok">
                 REGATE CON ÉXITO
               </button>
+              <button type="button" class="action-btn act-zone-pos" data-action="pass_ok">
+                PASE ACERTADO
+              </button>
 
               <!-- Fila 2 -->
-              <button type="button" class="action-btn act-zone-neg" data-action="pass_fail">
-                PASE FALLADO
-              </button>
               <button type="button" class="action-btn act-zone-neg" data-action="shot_off">
                 TIRO FUERA
               </button>
               <button type="button" class="action-btn act-zone-neg" data-action="dribble_fail">
                 REGATE FALLADO
               </button>
+              <button type="button" class="action-btn act-zone-neg" data-action="pass_fail">
+                PASE FALLADO
+              </button>
 
               <!-- Fila 3 -->
-              <button type="button" class="action-btn act-zone-neg" data-action="turnover">
-                PÉRDIDA
-              </button>
               <button type="button" class="action-btn act-goal" data-action="goal">
                 ⚽ GOL
                 <small>+ Asistencia 1 toque</small>
+              </button>
+              <button type="button" class="action-btn act-zone-neg" data-action="turnover">
+                PÉRDIDA
               </button>
             </div>
           </div>
@@ -845,20 +871,20 @@
               <span class="zone-hint-slot">${renderZoneHintHtml(pinnedPlayer)}</span>
             </div>
             <div class="defense-grid">
-              <button type="button" class="action-btn act-def-neutral" data-action="recovery">
-                RECUPERACIÓN
-                <small>Elige jugador en pista</small>
-              </button>
-              <button type="button" class="action-btn act-def-neutral" data-action="save">
-                🧤 PARADA
-                <small>Auto al portero en pista</small>
-              </button>
               <button type="button" class="action-btn act-def-card" data-action="card">
                 🟨🟥 TARJETA
                 <small>Elige jugador en pista</small>
               </button>
+              <button type="button" class="action-btn act-def-neutral" data-action="recovery">
+                RECUPERACIÓN
+                <small>Elige jugador en pista</small>
+              </button>
               <button type="button" class="action-btn act-conceded" data-action="goal_conceded">
                 GOL ENCAJADO
+                <small>Auto al portero en pista</small>
+              </button>
+              <button type="button" class="action-btn act-def-neutral" data-action="save">
+                🧤 PARADA
                 <small>Auto al portero en pista</small>
               </button>
             </div>
@@ -868,7 +894,7 @@
           <div id="actions-picker-overlay" class="actions-picker-overlay" role="dialog" aria-modal="false"></div>
         </div>
 
-        <!-- COLUMNA EXTREMA DERECHA: DESHACER ARRIBA + GLOBALES DE EQUIPO (AZUL CLARO) -->
+        <!-- COLUMNA CENTRAL (EN TABLET): DESHACER ARRIBA + GLOBALES DE EQUIPO (AZUL CLARO) -->
         <div class="live-col-global">
           <div class="panel-box zone-common">
             <div class="panel-header">
@@ -910,6 +936,17 @@
 
   function bindLiveEvents(container, match) {
     const { showToast, openModal, closeModal, escapeHtml } = global.FutsalUIKit;
+
+    // Botón menú hamburguesa (despliega la barra global en Partido en Vivo)
+    const menuBtn = container.querySelector('#btn-live-menu');
+    if (menuBtn) {
+      menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (global.FutsalApp && typeof global.FutsalApp.toggleLiveNav === 'function') {
+          global.FutsalApp.toggleLiveNav();
+        }
+      });
+    }
 
     // Fases del partido
     container.querySelectorAll('[data-phase]').forEach((btn) => {

@@ -1,6 +1,58 @@
 (function (global) {
   'use strict';
 
+  let lastNavContextKey = null;
+
+  function syncMenuTriggerAria(isOpen) {
+    const btn = document.getElementById('btn-live-menu');
+    if (btn) {
+      btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
+  }
+
+  function closeLiveNav() {
+    const shell = document.querySelector('.app-shell');
+    if (shell) {
+      shell.classList.remove('nav-open');
+    }
+    syncMenuTriggerAria(false);
+  }
+
+  function openLiveNav() {
+    const shell = document.querySelector('.app-shell');
+    if (!shell || !shell.classList.contains('live-immersive')) return;
+    shell.classList.add('nav-open');
+    syncMenuTriggerAria(true);
+  }
+
+  function toggleLiveNav() {
+    const shell = document.querySelector('.app-shell');
+    if (!shell || !shell.classList.contains('live-immersive')) return;
+    const willOpen = !shell.classList.contains('nav-open');
+    shell.classList.toggle('nav-open', willOpen);
+    syncMenuTriggerAria(willOpen);
+  }
+
+  function syncLiveNavMode() {
+    const shell = document.querySelector('.app-shell');
+    if (!shell) return;
+    const activeView = global.FutsalState.state.activeView;
+    const activeMatch = global.FutsalState.getActiveMatch();
+    const shouldHideTopNav = activeView === 'live' && Boolean(activeMatch);
+    const contextKey = `${activeView}|${activeMatch ? activeMatch.id : ''}`;
+
+    shell.classList.toggle('live-immersive', shouldHideTopNav);
+
+    if (!shouldHideTopNav || contextKey !== lastNavContextKey) {
+      shell.classList.remove('nav-open');
+      syncMenuTriggerAria(false);
+    } else {
+      syncMenuTriggerAria(shell.classList.contains('nav-open'));
+    }
+
+    lastNavContextKey = contextKey;
+  }
+
   function updateHeaderBrand() {
     const { settings } = global.FutsalState.state;
     const kitEl = document.getElementById('nav-team-kit');
@@ -31,9 +83,13 @@
     });
 
     updateHeaderBrand();
+    syncLiveNavMode();
 
     if (activeView === 'live') {
       global.FutsalUILive.renderLiveView(reason);
+      syncMenuTriggerAria(
+        Boolean(document.querySelector('.app-shell.live-immersive.nav-open'))
+      );
     } else if (global.FutsalUILive && typeof global.FutsalUILive.syncWakeLock === 'function') {
       global.FutsalUILive.syncWakeLock();
     }
@@ -222,6 +278,7 @@
   document.addEventListener('DOMContentLoaded', async () => {
     document.querySelectorAll('.nav-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
+        closeLiveNav();
         if (
           tab.dataset.view === 'stats' &&
           global.FutsalUIStats &&
@@ -248,9 +305,27 @@
     });
 
     const bkBtn = document.getElementById('btn-quick-backup');
-    if (bkBtn) bkBtn.addEventListener('click', openBackupModal);
+    if (bkBtn) {
+      bkBtn.addEventListener('click', () => {
+        closeLiveNav();
+        openBackupModal();
+      });
+    }
     const offlinePill = document.getElementById('offline-status-pill');
-    if (offlinePill) offlinePill.addEventListener('click', openBackupModal);
+    if (offlinePill) {
+      offlinePill.addEventListener('click', () => {
+        closeLiveNav();
+        openBackupModal();
+      });
+    }
+
+    const navCloseBtn = document.getElementById('btn-nav-close');
+    if (navCloseBtn) navCloseBtn.addEventListener('click', closeLiveNav);
+    const navBackdrop = document.getElementById('live-nav-backdrop');
+    if (navBackdrop) navBackdrop.addEventListener('click', closeLiveNav);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLiveNav();
+    });
 
     window.addEventListener('online', updateOfflineStatus);
     window.addEventListener('offline', updateOfflineStatus);
@@ -278,4 +353,11 @@
       }
     });
   });
+
+  global.FutsalApp = {
+    openLiveNav,
+    closeLiveNav,
+    toggleLiveNav,
+    syncLiveNavMode
+  };
 })(window);
