@@ -501,6 +501,10 @@
     return Boolean(match && match.venue === 'away');
   }
 
+  function isTrackPassesEnabled(match) {
+    return Boolean(match && match.trackPasses !== false);
+  }
+
   async function createMatch(data) {
     const halfMinutes = Number(data.halfMinutes) > 0 ? Number(data.halfMinutes) : (Number(state.settings.defaultHalfMinutes) || 25);
     const orderedStarters = orderStartersWithGoalkeeperFirst(data.starters);
@@ -509,6 +513,7 @@
       title: data.title.trim() || 'Partido',
       date: data.date || new Date().toISOString().slice(0, 10),
       venue: data.venue === 'away' ? 'away' : 'home',
+      trackPasses: data.trackPasses === true,
       opponentName: data.opponentName.trim() || 'Rival',
       opponentShortName: (data.opponentShortName || '').trim(),
       opponentColor: data.opponentColor || '#DC2626',
@@ -1434,6 +1439,7 @@
     createMatch,
     updateMatchInfo,
     isMatchAway,
+    isTrackPassesEnabled,
     deleteMatch,
     setActiveMatch,
     getUndoCount,

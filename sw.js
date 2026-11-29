@@ -1,4 +1,4 @@
-const CACHE_NAME = 'futsal-live-v82';
+const CACHE_NAME = 'futsal-live-v83';
 const NETWORK_TIMEOUT_MS = 1800;
 const ASSETS = [
   './',
@@ -10,20 +10,20 @@ const ASSETS = [
   './assets/icons/icon-512-maskable.png?v=4',
   './assets/icons/apple-touch-icon.png?v=4',
   './css/tokens.css?v=2',
-  './css/layout.css?v=38',
-  './css/components.css?v=69',
+  './css/layout.css?v=39',
+  './css/components.css?v=70',
   './js/db.js?v=2',
   './js/export.js?v=2',
   './js/timer.js',
-  './js/state.js?v=32',
+  './js/state.js?v=33',
   './js/report.js?v=6',
   './js/ui-kit.js?v=7',
   './js/ui-squad.js?v=26',
-  './js/ui-matches.js?v=32',
-  './js/ui-live.js?v=49',
+  './js/ui-matches.js?v=33',
+  './js/ui-live.js?v=50',
   './js/ui-timeline.js?v=9',
-  './js/ui-stats.js?v=11',
-  './js/app.js?v=11'
+  './js/ui-stats.js?v=12',
+  './js/app.js?v=12'
 ];
 
 self.addEventListener('install', (event) => {

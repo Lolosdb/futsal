@@ -472,6 +472,7 @@
 
     const phaseLabel = getPhaseLabel(match.status);
     const isAway = global.FutsalState.isMatchAway(match);
+    const trackPasses = global.FutsalState.isTrackPassesEnabled(match);
 
     const ourDisplay = global.FutsalUIKit.getTeamAcronym(settings.teamName, settings.teamShortName);
     const oppDisplay = global.FutsalUIKit.getTeamAcronym(match.opponentName, match.opponentShortName);
@@ -593,11 +594,19 @@
             </div>
 
             <div class="fin-kpi-grid">
-              <div class="fin-kpi">
-                <span>Pases (% Acierto)</span>
-                <strong>${passPct}</strong>
-                <small>${passesOk} OK / ${passesFail} fall. · ${turnovers} pérd.</small>
-              </div>
+              ${
+                !trackPasses && passTotal === 0
+                  ? `<div class="fin-kpi">
+                      <span>Pérdidas de balón</span>
+                      <strong>${turnovers}</strong>
+                      <small>Registro de pases desactivado</small>
+                    </div>`
+                  : `<div class="fin-kpi">
+                      <span>Pases (% Acierto)</span>
+                      <strong>${passPct}</strong>
+                      <small>${passesOk} OK / ${passesFail} fall. · ${turnovers} pérd.</small>
+                    </div>`
+              }
               <div class="fin-kpi">
                 <span>Tiros / Paradas</span>
                 <strong>${shotsOn} / ${shotsOn + shotsOff}</strong>
@@ -878,7 +887,7 @@
               <span>Ataque</span>
               <span class="zone-hint-slot">${renderZoneHintHtml(pinnedPlayer)}</span>
             </div>
-            <div class="attack-grid">
+            <div class="attack-grid ${trackPasses ? '' : 'is-no-passes'}">
               <!-- Fila 1 -->
               <button type="button" class="action-btn act-zone-pos" data-action="shot_on">
                 TIRO A PUERTA
@@ -886,9 +895,13 @@
               <button type="button" class="action-btn act-zone-pos" data-action="dribble_ok">
                 REGATE CON ÉXITO
               </button>
-              <button type="button" class="action-btn act-zone-pos" data-action="pass_ok">
-                PASE ACERTADO
-              </button>
+              ${
+                trackPasses
+                  ? `<button type="button" class="action-btn act-zone-pos" data-action="pass_ok">
+                      PASE ACERTADO
+                    </button>`
+                  : ''
+              }
 
               <!-- Fila 2 -->
               <button type="button" class="action-btn act-zone-neg" data-action="shot_off">
@@ -897,9 +910,13 @@
               <button type="button" class="action-btn act-zone-neg" data-action="dribble_fail">
                 REGATE FALLADO
               </button>
-              <button type="button" class="action-btn act-zone-neg" data-action="pass_fail">
-                PASE FALLADO
-              </button>
+              ${
+                trackPasses
+                  ? `<button type="button" class="action-btn act-zone-neg" data-action="pass_fail">
+                      PASE FALLADO
+                    </button>`
+                  : ''
+              }
 
               <!-- Fila 3 -->
               <button type="button" class="action-btn act-goal" data-action="goal">

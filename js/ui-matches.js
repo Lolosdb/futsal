@@ -7,6 +7,7 @@
   let draftTitle = '';
   let draftDate = '';
   let draftVenue = 'home';
+  let draftTrackPasses = false;
   let draftOpponent = '';
   let draftOpponentShort = '';
   let draftNotes = '';
@@ -26,6 +27,7 @@
     draftTitle = '';
     draftDate = '';
     draftVenue = 'home';
+    draftTrackPasses = false;
     draftOpponent = '';
     draftOpponentShort = '';
     draftNotes = '';
@@ -454,6 +456,13 @@
                       <button type="button" class="venue-chip ${draftVenue === 'away' ? 'active' : ''}" data-venue-choice="away">🚌 Visitante</button>
                     </div>
                   </div>
+                  <div class="field field-passes">
+                    <label>Registro de pases</label>
+                    <div class="venue-toggle-group" role="group" aria-label="Registro de pases en vivo">
+                      <button type="button" class="venue-chip ${!draftTrackPasses ? 'active' : ''}" data-passes-choice="false">Sin pases</button>
+                      <button type="button" class="venue-chip ${draftTrackPasses ? 'active' : ''}" data-passes-choice="true">Con pases</button>
+                    </div>
+                  </div>
                 </div>
                 <div class="field field-match-notes">
                   <label for="mt-notes">Notas del partido (opcional)</label>
@@ -758,6 +767,15 @@
       });
     });
 
+    container.querySelectorAll('[data-passes-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftTrackPasses = btn.dataset.passesChoice === 'true';
+        container.querySelectorAll('[data-passes-choice]').forEach((b) => {
+          b.classList.toggle('active', (b.dataset.passesChoice === 'true') === draftTrackPasses);
+        });
+      });
+    });
+
     const form = container.querySelector('#new-match-form');
     if (form) {
       form.addEventListener('submit', async (e) => {
@@ -769,6 +787,7 @@
         const title = titleInput.value.trim() || 'Partido';
         const date = dateInput.value;
         const venue = draftVenue === 'away' ? 'away' : 'home';
+        const trackPasses = Boolean(draftTrackPasses);
         const opponentName = oppInput.value.trim() || 'Rival';
         const opponentShortName = oppShortInput.value.trim();
         const notes = notesInput ? notesInput.value.trim() : draftNotes.trim();
@@ -779,6 +798,7 @@
             title,
             date,
             venue,
+            trackPasses,
             opponentName,
             opponentShortName,
             notes,
@@ -801,6 +821,7 @@
             title,
             date,
             venue,
+            trackPasses,
             opponentName,
             opponentShortName,
             notes,
@@ -834,6 +855,7 @@
         draftTitle = m.title || '';
         draftDate = m.date || '';
         draftVenue = m.venue === 'away' ? 'away' : 'home';
+        draftTrackPasses = global.FutsalState.isTrackPassesEnabled(m);
         draftOpponent = m.opponentName || '';
         draftOpponentShort = m.opponentShortName || '';
         draftNotes = m.notes || '';

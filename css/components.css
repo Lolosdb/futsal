@@ -1501,6 +1501,15 @@
   gap: 8px;
 }
 
+.attack-grid.is-no-passes {
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+}
+
+.attack-grid.is-no-passes .act-goal {
+  grid-column: auto;
+}
+
 .defense-grid {
   flex: 1;
   min-height: 0;
@@ -3251,6 +3260,11 @@ table.timeline-table td.col-actions {
   max-width: 100%;
 }
 
+.match-meta-row-rival .field-passes {
+  width: 196px;
+  max-width: 100%;
+}
+
 .venue-toggle-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4341,11 +4355,13 @@ table.timeline-table td.col-actions {
 
   .match-meta-row-rival .field-rival-name,
   .match-meta-row-rival .field-rival-short,
-  .match-meta-row-rival .field-venue {
+  .match-meta-row-rival .field-venue,
+  .match-meta-row-rival .field-passes {
     width: 100%;
   }
 
-  .match-meta-row-rival .field-venue {
+  .match-meta-row-rival .field-venue,
+  .match-meta-row-rival .field-passes {
     grid-column: 1 / -1;
   }
 

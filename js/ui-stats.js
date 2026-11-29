@@ -696,14 +696,28 @@
 
         <!-- 6 Tarjetas KPI simétricas (3x2 en tablet, 2x3 en móvil) -->
         <div class="stats-kpi-grid">
-          <div class="stats-kpi-card">
-            <div class="stats-kpi-top">
-              <span class="stats-kpi-label">Precisión de pase</span>
-              <strong class="stats-kpi-big is-green">${passP}%</strong>
-            </div>
-            <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:${passP}%;"></span></div>
-            <div class="stats-kpi-foot">${team.passesOk} acertados · ${team.passesFail} fallados · ${team.turnovers} pérdidas</div>
-          </div>
+          ${
+            scopeMode === 'match' &&
+            matchForScope &&
+            !global.FutsalState.isTrackPassesEnabled(matchForScope) &&
+            team.passesOk + team.passesFail === 0
+              ? `<div class="stats-kpi-card">
+                  <div class="stats-kpi-top">
+                    <span class="stats-kpi-label">Precisión de pase</span>
+                    <strong class="stats-kpi-big" style="color:var(--text-muted); font-size:1.15rem;">Sin registro</strong>
+                  </div>
+                  <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:0%;"></span></div>
+                  <div class="stats-kpi-foot">Partido en modo Sin pases · ${team.turnovers} pérdidas</div>
+                </div>`
+              : `<div class="stats-kpi-card">
+                  <div class="stats-kpi-top">
+                    <span class="stats-kpi-label">Precisión de pase</span>
+                    <strong class="stats-kpi-big is-green">${passP}%</strong>
+                  </div>
+                  <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:${passP}%;"></span></div>
+                  <div class="stats-kpi-foot">${team.passesOk} acertados · ${team.passesFail} fallados · ${team.turnovers} pérdidas</div>
+                </div>`
+          }
 
           <div class="stats-kpi-card">
             <div class="stats-kpi-top">

@@ -33,6 +33,23 @@
     syncMenuTriggerAria(willOpen);
   }
 
+  function syncLivePassesToggle() {
+    const btn = document.getElementById('btn-live-passes-toggle');
+    if (!btn) return;
+    const activeView = global.FutsalState.state.activeView;
+    const activeMatch = global.FutsalState.getActiveMatch();
+    const canToggle = activeView === 'live' && Boolean(activeMatch) && activeMatch.status !== 'finished';
+    btn.classList.toggle('is-visible', canToggle);
+    if (!canToggle) return;
+    const enabled = global.FutsalState.isTrackPassesEnabled(activeMatch);
+    btn.classList.toggle('is-on', enabled);
+    btn.textContent = enabled ? 'Pases: ON' : 'Pases: OFF';
+    btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    btn.title = enabled
+      ? 'Desactivar registro de pases (vista 2x3 simplificada)'
+      : 'Activar registro de pases (añadir Pase Acertado / Fallado)';
+  }
+
   function syncLiveNavMode() {
     const shell = document.querySelector('.app-shell');
     if (!shell) return;
@@ -50,6 +67,7 @@
       syncMenuTriggerAria(shell.classList.contains('nav-open'));
     }
 
+    syncLivePassesToggle();
     lastNavContextKey = contextKey;
   }
 
@@ -303,6 +321,20 @@
         global.FutsalState.setView(tab.dataset.view);
       });
     });
+
+    const passesToggleBtn = document.getElementById('btn-live-passes-toggle');
+    if (passesToggleBtn) {
+      passesToggleBtn.addEventListener('click', async () => {
+        const m = global.FutsalState.getActiveMatch();
+        if (!m || m.status === 'finished') return;
+        const nextEnabled = !global.FutsalState.isTrackPassesEnabled(m);
+        await global.FutsalState.updateMatchInfo(m.id, { trackPasses: nextEnabled });
+        closeLiveNav();
+        global.FutsalUIKit.showToast(
+          nextEnabled ? 'Modo Con pases activado' : 'Modo Sin pases activado (vista simplificada)'
+        );
+      });
+    }
 
     const bkBtn = document.getElementById('btn-quick-backup');
     if (bkBtn) {
