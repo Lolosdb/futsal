@@ -1,0 +1,73 @@
+const CACHE_NAME = 'futsal-live-v73';
+const NETWORK_TIMEOUT_MS = 1800;
+const ASSETS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './assets/icons/app-icon.svg',
+  './css/tokens.css?v=2',
+  './css/layout.css?v=34',
+  './css/components.css?v=62',
+  './js/db.js?v=2',
+  './js/export.js?v=2',
+  './js/timer.js',
+  './js/state.js?v=30',
+  './js/report.js?v=4',
+  './js/ui-kit.js?v=7',
+  './js/ui-squad.js?v=25',
+  './js/ui-matches.js?v=30',
+  './js/ui-live.js?v=45',
+  './js/ui-timeline.js?v=8',
+  './js/ui-stats.js?v=9',
+  './js/app.js?v=10'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+// Estrategia Network-First con timeout corto (1.8s) y fallback garantizado a caché para pabellones sin cobertura o con señal débil
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
+  const netReq = new Request(event.request.url, {
+    method: 'GET',
+    cache: 'no-cache',
+    signal: controller.signal
+  });
+
+  event.respondWith(
+    fetch(netReq)
+      .then((response) => {
+        clearTimeout(timeoutId);
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(async () => {
+        clearTimeout(timeoutId);
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === 'navigate') {
+          return (await caches.match('./index.html')) || (await caches.match('./'));
+        }
+        return Response.error();
+      })
+  );
+});

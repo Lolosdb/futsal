@@ -1,0 +1,1459 @@
+(function (global) {
+  'use strict';
+
+  const DEFAULT_HALFTIME_MS = 10 * 60 * 1000;
+
+  const DEFAULT_SETTINGS = {
+    id: 'main',
+    teamName: 'Nuestro Equipo',
+    teamShortName: '',
+    shirtColor: '#2563EB',
+    shortsColor: '#111827',
+    defaultHalfMinutes: 25
+  };
+
+  // Historial Deshacer en memoria para no inflar IndexedDB ni los backups JSON
+  const undoStacksByMatch = {};
+
+  const state = {
+    settings: Object.assign({}, DEFAULT_SETTINGS),
+    players: [],
+    matches: [],
+    activeMatchId: null,
+    eventsByMatch: {}, // { [matchId]: Event[] }
+    pinnedPlayerId: null,
+    subEnteringId: null,
+    multiSubMode: false,
+    activeView: 'live',
+    listeners: []
+  };
+
+  function uid(prefix) {
+    return (
+      prefix +
+      '_' +
+      Date.now().toString(36) +
+      '_' +
+      Math.random().toString(36).slice(2, 7)
+    );
+  }
+
+  function clone(obj) {
+    return JSON.parse(JSON.stringify(obj));
+  }
+
+  function subscribe(fn) {
+    state.listeners.push(fn);
+  }
+
+  function notify(reason) {
+    state.listeners.forEach((fn) => {
+      try {
+        fn(state, reason);
+      } catch (err) {
+        console.error('Listener error:', err);
+      }
+    });
+  }
+
+  function getActiveMatch() {
+    if (!state.activeMatchId) return null;
+    return state.matches.find((m) => m.id === state.activeMatchId) || null;
+  }
+
+  function getMatchEvents(matchId) {
+    return state.eventsByMatch[matchId] || [];
+  }
+
+  function createEmptyCounters() {
+    return {
+      passesOk: {},
+      passesFail: {},
+      turnovers: {}
+    };
+  }
+
+  function createInitialLiveState(starters, bench, durationMinutes) {
+    const playerTimes = {};
+    starters.concat(bench).forEach((id) => {
+      playerTimes[id] = { stintMs: 0, totalMs: 0 };
+    });
+    const mins = Number(durationMinutes) > 0 ? Number(durationMinutes) : (Number(state.settings.defaultHalfMinutes) || 25);
+    const durationMs = mins * 60 * 1000;
+    return {
+      onCourtIds: starters.slice(0, 5),
+      benchIds: bench.slice(),
+      currentGoalkeeperId: starters[0] || null,
+      clock: {
+        half: 1,
+        durationMs,
+        remainingMs: durationMs,
+        running: false,
+        lastStartedAt: null
+      },
+      teamScore: 0,
+      opponentScore: 0,
+      teamFouls: { half1: 0, half2: 0 },
+      opponentFouls: { half1: 0, half2: 0 },
+      timeouts: { teamH1: false, teamH2: false, oppH1: false, oppH2: false },
+      penalties: [],
+      halftimeTimer: {
+        open: false,
+        durationMs: DEFAULT_HALFTIME_MS,
+        remainingMs: DEFAULT_HALFTIME_MS,
+        running: false,
+        startedAt: null
+      },
+      counters: createEmptyCounters(),
+      playerTimes
+    };
+  }
+
+  function ensureHalftimeTimer(live) {
+    if (!live.halftimeTimer) {
+      live.halftimeTimer = {
+        open: false,
+        durationMs: DEFAULT_HALFTIME_MS,
+        remainingMs: DEFAULT_HALFTIME_MS,
+        running: false,
+        startedAt: null
+      };
+    }
+    return live.halftimeTimer;
+  }
+
+  function getHalftimeRemainingMs(ht, now) {
+    if (!ht) return 0;
+    if (!ht.running || !ht.startedAt) {
+      return Math.max(0, ht.remainingMs || 0);
+    }
+    const elapsed = Math.max(0, (now || Date.now()) - ht.startedAt);
+    return Math.max(0, (ht.remainingMs || 0) - elapsed);
+  }
+
+  function ensureMatchStartedOnAction(match, startClockNow) {
+    if (!match || !match.liveState || !match.liveState.clock) return;
+    const live = match.liveState;
+    const clock = live.clock;
+
+    if (match.status === 'pre') {
+      match.status = 'half1';
+      clock.half = 1;
+    } else if (match.status === 'halftime' && startClockNow) {
+      match.status = 'half2';
+      clock.half = 2;
+      if (clock.remainingMs <= 0) {
+        clock.remainingMs =
+          typeof live.half2RemainingMs === 'number' && live.half2RemainingMs > 0
+            ? live.half2RemainingMs
+            : clock.durationMs || global.FutsalTimer.HALF_DURATION_MS;
+      }
+      const ht = ensureHalftimeTimer(live);
+      ht.open = false;
+      ht.running = false;
+      ht.startedAt = null;
+    }
+
+    if (startClockNow && (match.status === 'half1' || match.status === 'half2') && !clock.running && clock.remainingMs > 0) {
+      clock.running = true;
+      clock.lastStartedAt = Date.now();
+    }
+  }
+
+  function ensureTimeouts(live) {
+    if (!live.timeouts) {
+      live.timeouts = { teamH1: false, teamH2: false, oppH1: false, oppH2: false };
+    }
+    return live.timeouts;
+  }
+
+  function ensurePenalties(live) {
+    if (!Array.isArray(live.penalties)) {
+      live.penalties = [];
+    }
+    return live.penalties;
+  }
+
+  function ensurePlayerTimes(live) {
+    if (!live.playerTimes) live.playerTimes = {};
+    (live.onCourtIds || []).concat(live.benchIds || []).forEach((id) => {
+      if (!live.playerTimes[id]) {
+        live.playerTimes[id] = { stintMs: 0, totalMs: 0 };
+      }
+    });
+    return live.playerTimes;
+  }
+
+  function getRunningDeltaMs(clock, now) {
+    if (!clock || !clock.running || !clock.lastStartedAt) return 0;
+    return Math.min(clock.remainingMs, Math.max(0, (now || Date.now()) - clock.lastStartedAt));
+  }
+
+  function consolidateRunningPlayerTimes(match, now) {
+    if (!match || !match.liveState) return;
+    const live = match.liveState;
+    const clock = live.clock;
+    const times = ensurePlayerTimes(live);
+    if (!clock || !clock.running || !clock.lastStartedAt) return;
+
+    const ts = now || Date.now();
+    const deltaMs = getRunningDeltaMs(clock, ts);
+    if (deltaMs > 0) {
+      (live.onCourtIds || []).forEach((id) => {
+        if (!times[id]) times[id] = { stintMs: 0, totalMs: 0 };
+        times[id].stintMs += deltaMs;
+        times[id].totalMs += deltaMs;
+      });
+      ensurePenalties(live).forEach((pen) => {
+        if (!pen.completed && pen.remainingMs > 0) {
+          pen.remainingMs = Math.max(0, pen.remainingMs - deltaMs);
+          if (pen.remainingMs === 0) {
+            pen.completed = true;
+          }
+        }
+      });
+      clock.remainingMs = Math.max(0, clock.remainingMs - deltaMs);
+    }
+    clock.lastStartedAt = ts;
+  }
+
+  function getLivePenalties(match, now) {
+    if (!match || !match.liveState) return [];
+    const live = match.liveState;
+    const deltaMs = getRunningDeltaMs(live.clock, now);
+    return ensurePenalties(live).map((pen) => {
+      const rem = pen.completed ? 0 : Math.max(0, (pen.remainingMs || 0) - deltaMs);
+      return {
+        id: pen.id,
+        playerId: pen.playerId,
+        liveRemainingMs: rem,
+        completed: Boolean(pen.completed || rem === 0)
+      };
+    });
+  }
+
+  function getPlayerLiveTime(match, playerId, now) {
+    if (!match || !match.liveState) return { stintMs: 0, totalMs: 0 };
+    const live = match.liveState;
+    const times = ensurePlayerTimes(live);
+    const base = times[playerId] || { stintMs: 0, totalMs: 0 };
+    const isOnCourt = (live.onCourtIds || []).includes(playerId);
+    const deltaMs = isOnCourt ? getRunningDeltaMs(live.clock, now) : 0;
+    return {
+      stintMs: isOnCourt ? base.stintMs + deltaMs : 0,
+      totalMs: base.totalMs + deltaMs
+    };
+  }
+
+  async function init() {
+    await global.FutsalDB.openDB();
+    const [settingsList, players, matches] = await Promise.all([
+      global.FutsalDB.getAll('settings'),
+      global.FutsalDB.getAll('players'),
+      global.FutsalDB.getAll('matches')
+    ]);
+
+    if (settingsList.length > 0) {
+      state.settings = Object.assign({}, DEFAULT_SETTINGS, settingsList[0]);
+    } else {
+      state.settings = Object.assign({}, DEFAULT_SETTINGS);
+      await global.FutsalDB.put('settings', state.settings);
+    }
+
+    if (players.length === 0) {
+      const samplePlayers = [
+        { id: uid('pl'), number: 1, name: 'Portero 1', position: 'Portero', active: true, createdAt: Date.now() },
+        { id: uid('pl'), number: 4, name: 'Cierre 4', position: 'Cierre', active: true, createdAt: Date.now() + 1 },
+        { id: uid('pl'), number: 7, name: 'Ala 7', position: 'Ala', active: true, createdAt: Date.now() + 2 },
+        { id: uid('pl'), number: 10, name: 'Ala 10', position: 'Ala', active: true, createdAt: Date.now() + 3 },
+        { id: uid('pl'), number: 9, name: 'Pívot 9', position: 'Pívot', active: true, createdAt: Date.now() + 4 },
+        { id: uid('pl'), number: 13, name: 'Portero 13', position: 'Portero', active: true, createdAt: Date.now() + 5 },
+        { id: uid('pl'), number: 6, name: 'Jugador 6', position: 'Ala', active: true, createdAt: Date.now() + 6 },
+        { id: uid('pl'), number: 8, name: 'Jugador 8', position: 'Cierre', active: true, createdAt: Date.now() + 7 }
+      ];
+      for (const p of samplePlayers) {
+        await global.FutsalDB.put('players', p);
+      }
+      state.players = samplePlayers.slice().sort((a, b) => Number(a.number) - Number(b.number));
+    } else {
+      state.players = players.sort((a, b) => Number(a.number) - Number(b.number));
+    }
+
+    state.matches = matches.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    // Migrar/limpiar undoStack heredado de IndexedDB y pausar relojes expirados a 00:00
+    for (const m of state.matches) {
+      let dirty = false;
+      if (m.liveState && 'undoStack' in m.liveState) {
+        if (m.status !== 'finished' && Array.isArray(m.liveState.undoStack) && m.liveState.undoStack.length > 0) {
+          undoStacksByMatch[m.id] = m.liveState.undoStack;
+        }
+        delete m.liveState.undoStack;
+        dirty = true;
+      }
+      if (m.liveState && m.liveState.clock && m.liveState.clock.running) {
+        if (global.FutsalTimer.getRemainingMs(m.liveState.clock) === 0) {
+          consolidateRunningPlayerTimes(m, Date.now());
+          m.liveState.clock.running = false;
+          m.liveState.clock.lastStartedAt = null;
+          dirty = true;
+        }
+      }
+      if (m.title === 'Jornada 1 (Prueba)') {
+        m.title = 'Jornada 1';
+        dirty = true;
+      }
+      if (dirty) {
+        await persistMatch(m);
+      }
+    }
+
+    if (state.matches.length === 0 && state.players.length >= 5) {
+      const starters = state.players.slice(0, 5).map((p) => p.id);
+      const bench = state.players.slice(5).map((p) => p.id);
+      const sampleMatch = {
+        id: uid('mt'),
+        title: 'Jornada 1',
+        date: new Date().toISOString().slice(0, 10),
+        opponentName: 'Rival FS',
+        opponentColor: '#DC2626',
+        opponentShortsColor: '#111827',
+        status: 'pre',
+        squad: { starters, bench },
+        liveState: createInitialLiveState(starters, bench),
+        createdAt: Date.now()
+      };
+      await global.FutsalDB.put('matches', sampleMatch);
+      state.matches = [sampleMatch];
+    }
+
+    const savedActiveId = localStorage.getItem('futsal_active_match_id');
+    const foundActive = state.matches.find((m) => m.id === savedActiveId);
+    state.activeMatchId = foundActive ? foundActive.id : (state.matches[0] ? state.matches[0].id : null);
+
+    // Cargar eventos de todos los partidos para estadísticas acumuladas
+    const allEvents = await global.FutsalDB.getAll('events');
+    const map = {};
+    allEvents.forEach((ev) => {
+      if (!map[ev.matchId]) map[ev.matchId] = [];
+      map[ev.matchId].push(ev);
+    });
+    Object.keys(map).forEach((mId) => {
+      map[mId].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    });
+    state.eventsByMatch = map;
+
+    notify('init');
+  }
+
+  async function saveTeamSettings(updates) {
+    state.settings = Object.assign({}, state.settings, updates);
+    await global.FutsalDB.put('settings', state.settings);
+    notify('settings');
+  }
+
+  const VALID_PLAYER_STATUSES = ['active', 'injured', 'suspended', 'inactive'];
+
+  function getPlayerStatus(player) {
+    if (!player) return 'inactive';
+    if (VALID_PLAYER_STATUSES.includes(player.status)) {
+      return player.status;
+    }
+    return player.active === false ? 'inactive' : 'active';
+  }
+
+  async function savePlayer(playerData) {
+    const isEdit = Boolean(playerData.id);
+    const existing = isEdit ? state.players.find((p) => p.id === playerData.id) : null;
+    const rawStatus = playerData.status || (existing ? getPlayerStatus(existing) : 'active');
+    const status = VALID_PLAYER_STATUSES.includes(rawStatus) ? rawStatus : 'active';
+
+    const player = Object.assign(
+      {
+        status: 'active',
+        active: true,
+        foot: '',
+        isCaptain: false,
+        notes: '',
+        createdAt: Date.now()
+      },
+      existing || {},
+      playerData,
+      {
+        id: isEdit ? playerData.id : uid('pl'),
+        number: Number(playerData.number),
+        status,
+        active: status !== 'inactive',
+        foot: typeof playerData.foot === 'string' ? playerData.foot : (existing && existing.foot) || '',
+        isCaptain:
+          typeof playerData.isCaptain === 'boolean'
+            ? playerData.isCaptain
+            : Boolean(existing && existing.isCaptain),
+        notes:
+          typeof playerData.notes === 'string'
+            ? playerData.notes
+            : (existing && existing.notes) || ''
+      }
+    );
+
+    // Si este jugador se marca como capitán, quitar marca a los demás
+    if (player.isCaptain) {
+      for (const other of state.players) {
+        if (other.id !== player.id && other.isCaptain) {
+          other.isCaptain = false;
+          await global.FutsalDB.put('players', other);
+        }
+      }
+    }
+
+    await global.FutsalDB.put('players', player);
+    const idx = state.players.findIndex((p) => p.id === player.id);
+    if (idx >= 0) {
+      state.players[idx] = player;
+    } else {
+      state.players.push(player);
+    }
+    state.players.sort((a, b) => Number(a.number) - Number(b.number));
+    notify('players');
+    return player;
+  }
+
+  async function deletePlayer(playerId) {
+    await global.FutsalDB.remove('players', playerId);
+    state.players = state.players.filter((p) => p.id !== playerId);
+    notify('players');
+  }
+
+  async function setPlayerStatus(playerId, nextStatus) {
+    const player = state.players.find((p) => p.id === playerId);
+    if (!player) return null;
+    const status = VALID_PLAYER_STATUSES.includes(nextStatus) ? nextStatus : 'active';
+    player.status = status;
+    player.active = status !== 'inactive';
+    await global.FutsalDB.put('players', player);
+    notify('players');
+    return player;
+  }
+
+  async function updatePlayerNotes(playerId, notes) {
+    const player = state.players.find((p) => p.id === playerId);
+    if (!player) return null;
+    player.notes = String(notes || '');
+    await global.FutsalDB.put('players', player);
+    notify('players');
+    return player;
+  }
+
+  async function togglePlayerActive(playerId) {
+    const player = state.players.find((p) => p.id === playerId);
+    if (!player) return null;
+    const cur = getPlayerStatus(player);
+    return setPlayerStatus(playerId, cur === 'inactive' ? 'active' : 'inactive');
+  }
+
+  function hasPlayerHistory(playerId) {
+    for (const m of state.matches) {
+      const sq = m.squad || {};
+      if ((sq.starters || []).includes(playerId) || (sq.bench || []).includes(playerId)) return true;
+      const live = m.liveState || {};
+      if ((live.onCourtIds || []).includes(playerId) || (live.benchIds || []).includes(playerId)) return true;
+      const c = live.counters || {};
+      if (
+        (c.passesOk && c.passesOk[playerId]) ||
+        (c.passesFail && c.passesFail[playerId]) ||
+        (c.turnovers && c.turnovers[playerId])
+      ) {
+        return true;
+      }
+      const evs = getMatchEvents(m.id);
+      if (
+        evs.some(
+          (ev) =>
+            ev.playerId === playerId ||
+            ev.assistPlayerId === playerId ||
+            ev.playerInId === playerId ||
+            ev.playerOutId === playerId
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function orderStartersWithGoalkeeperFirst(starterIds) {
+    const list = Array.isArray(starterIds) ? starterIds.slice(0, 5) : [];
+    if (list.length === 0) return list;
+    const first = getPlayerById(list[0]);
+    if (first && first.position === 'Portero') return list;
+    const gkIdx = list.findIndex((id) => {
+      const p = getPlayerById(id);
+      return p && p.position === 'Portero';
+    });
+    if (gkIdx > 0) {
+      const [gkId] = list.splice(gkIdx, 1);
+      list.unshift(gkId);
+    }
+    return list;
+  }
+
+  async function createMatch(data) {
+    const halfMinutes = Number(data.halfMinutes) > 0 ? Number(data.halfMinutes) : (Number(state.settings.defaultHalfMinutes) || 25);
+    const orderedStarters = orderStartersWithGoalkeeperFirst(data.starters);
+    const match = {
+      id: uid('mt'),
+      title: data.title.trim() || 'Partido',
+      date: data.date || new Date().toISOString().slice(0, 10),
+      opponentName: data.opponentName.trim() || 'Rival',
+      opponentShortName: (data.opponentShortName || '').trim(),
+      opponentColor: data.opponentColor || '#DC2626',
+      opponentShortsColor: data.opponentShortsColor || '#111827',
+      halfMinutes,
+      status: 'pre',
+      squad: {
+        starters: orderedStarters,
+        bench: data.bench.slice()
+      },
+      liveState: createInitialLiveState(orderedStarters, data.bench, halfMinutes),
+      createdAt: Date.now()
+    };
+    await persistMatch(match);
+    state.matches.unshift(match);
+    state.eventsByMatch[match.id] = [];
+    undoStacksByMatch[match.id] = [];
+    const currentActive = getActiveMatch();
+    if (!currentActive || currentActive.status === 'finished') {
+      state.activeMatchId = match.id;
+    }
+    notify('matches');
+    return match;
+  }
+
+  async function updateMatchInfo(matchId, updates) {
+    const match = state.matches.find((m) => m.id === matchId);
+    if (!match) return;
+    const { starters, bench, halfMinutes, ...metaUpdates } = updates;
+    Object.assign(match, metaUpdates);
+
+    if (match.status === 'pre' && Array.isArray(starters) && Array.isArray(bench)) {
+      const mins = Number(halfMinutes) > 0 ? Number(halfMinutes) : (match.halfMinutes || Number(state.settings.defaultHalfMinutes) || 25);
+      const orderedStarters = orderStartersWithGoalkeeperFirst(starters);
+      match.halfMinutes = mins;
+      match.squad = {
+        starters: orderedStarters,
+        bench: bench.slice()
+      };
+      match.liveState = createInitialLiveState(orderedStarters, bench, mins);
+      undoStacksByMatch[match.id] = [];
+    }
+
+    await persistMatch(match);
+    notify('matches');
+  }
+
+  async function deleteMatch(matchId) {
+    await global.FutsalDB.remove('matches', matchId);
+    const evs = getMatchEvents(matchId);
+    for (const ev of evs) {
+      await global.FutsalDB.remove('events', ev.id);
+    }
+    delete state.eventsByMatch[matchId];
+    delete undoStacksByMatch[matchId];
+    state.matches = state.matches.filter((m) => m.id !== matchId);
+    if (state.activeMatchId === matchId) {
+      state.activeMatchId = state.matches[0] ? state.matches[0].id : null;
+      if (state.activeMatchId) {
+        localStorage.setItem('futsal_active_match_id', state.activeMatchId);
+      } else {
+        localStorage.removeItem('futsal_active_match_id');
+      }
+      state.pinnedPlayerId = null;
+      state.subEnteringId = null;
+      state.multiSubMode = false;
+    }
+    notify('matches');
+  }
+
+  function setActiveMatch(matchId) {
+    state.activeMatchId = matchId;
+    state.pinnedPlayerId = null;
+    state.subEnteringId = null;
+    state.multiSubMode = false;
+    if (matchId) {
+      localStorage.setItem('futsal_active_match_id', matchId);
+    }
+    notify('activeMatch');
+  }
+
+  function getUndoCount(matchId) {
+    const stack = undoStacksByMatch[matchId];
+    return Array.isArray(stack) ? stack.length : 0;
+  }
+
+  function pushUndo(match, label, addedEventId) {
+    const liveCopy = clone(match.liveState);
+    delete liveCopy.undoStack;
+    if (!Array.isArray(undoStacksByMatch[match.id])) {
+      undoStacksByMatch[match.id] = [];
+    }
+    const stack = undoStacksByMatch[match.id];
+    stack.push({
+      label,
+      status: match.status,
+      liveState: liveCopy,
+      addedEventId: addedEventId || null
+    });
+    if (stack.length > 150) {
+      stack.shift();
+    }
+  }
+
+  async function persistMatch(match) {
+    if (match && match.liveState && 'undoStack' in match.liveState) {
+      delete match.liveState.undoStack;
+    }
+    await global.FutsalDB.put('matches', match);
+  }
+
+  // Reloj
+  async function startClock() {
+    const match = getActiveMatch();
+    if (!match) return;
+    const clock = match.liveState.clock;
+    if (clock.running) return;
+    if (match.status === 'pre') {
+      match.status = 'half1';
+      clock.half = 1;
+    } else if (match.status === 'halftime') {
+      match.status = 'half2';
+      clock.half = 2;
+      const ht = ensureHalftimeTimer(match.liveState);
+      ht.open = false;
+      ht.running = false;
+      ht.startedAt = null;
+    }
+    if (clock.remainingMs <= 0) {
+      global.FutsalUIKit.showToast('El cronómetro de esta parte está en 00:00');
+      return;
+    }
+    clock.running = true;
+    clock.lastStartedAt = Date.now();
+    await persistMatch(match);
+    notify('clock');
+  }
+
+  async function pauseClock() {
+    const match = getActiveMatch();
+    if (!match) return;
+    const clock = match.liveState.clock;
+    if (!clock.running) return;
+    consolidateRunningPlayerTimes(match, Date.now());
+    clock.running = false;
+    clock.lastStartedAt = null;
+    await persistMatch(match);
+    notify('clock');
+  }
+
+  async function toggleClock() {
+    const match = getActiveMatch();
+    if (!match) return;
+    if (match.liveState.clock.running) {
+      await pauseClock();
+    } else {
+      await startClock();
+    }
+  }
+
+  async function pauseClockIfRunning(match) {
+    const clock = match.liveState.clock;
+    if (clock.running) {
+      consolidateRunningPlayerTimes(match, Date.now());
+      clock.running = false;
+      clock.lastStartedAt = null;
+    }
+  }
+
+  async function resetCurrentHalfClock() {
+    const match = getActiveMatch();
+    if (!match) return;
+    consolidateRunningPlayerTimes(match, Date.now());
+    pushUndo(match, 'Reinicio reloj', null);
+    const live = match.liveState;
+    const clock = live.clock;
+    clock.running = false;
+    clock.lastStartedAt = null;
+    clock.remainingMs = clock.durationMs || global.FutsalTimer.HALF_DURATION_MS;
+    if (clock.half === 2) {
+      live.half2RemainingMs = clock.remainingMs;
+    } else {
+      live.half1RemainingMs = clock.remainingMs;
+    }
+    await persistMatch(match);
+    notify('clock');
+  }
+
+  async function adjustClockSeconds(deltaSec) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const now = Date.now();
+    consolidateRunningPlayerTimes(match, now);
+    const clock = match.liveState.clock;
+    const duration = clock.durationMs || global.FutsalTimer.HALF_DURATION_MS;
+    clock.remainingMs = Math.max(0, Math.min(duration, clock.remainingMs + deltaSec * 1000));
+    if (clock.running) {
+      clock.lastStartedAt = now;
+    }
+    await persistMatch(match);
+    notify('clock');
+  }
+
+  async function setExactClock(minutes, seconds) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const now = Date.now();
+    consolidateRunningPlayerTimes(match, now);
+    const clock = match.liveState.clock;
+    const ms = Math.max(0, Math.min(clock.durationMs, (minutes * 60 + seconds) * 1000));
+    clock.remainingMs = ms;
+    if (clock.running) {
+      clock.lastStartedAt = now;
+    }
+    await persistMatch(match);
+    notify('clock');
+  }
+
+  async function setMatchPhase(newStatus) {
+    const match = getActiveMatch();
+    if (!match) return;
+    if (match.status === newStatus) return;
+
+    await pauseClockIfRunning(match);
+    pushUndo(match, 'Cambio fase', null);
+
+    const live = match.liveState;
+    const clock = live.clock;
+    const prevStatus = match.status;
+    const prevHalf = clock.half === 2 ? 2 : 1;
+
+    // Preservar el reloj restante de la parte que abandonamos
+    if (prevHalf === 1) {
+      live.half1RemainingMs = clock.remainingMs;
+    } else {
+      live.half2RemainingMs = clock.remainingMs;
+    }
+
+    match.status = newStatus;
+
+    if (newStatus === 'half1') {
+      clock.half = 1;
+      if (typeof live.half1RemainingMs === 'number') {
+        clock.remainingMs = live.half1RemainingMs;
+      }
+      const ht = ensureHalftimeTimer(live);
+      ht.open = false;
+      ht.running = false;
+      ht.startedAt = null;
+    } else if (newStatus === 'halftime') {
+      // Al entrar al Descanso desde pre/1.ª parte, preparamos la 2.ª parte sin borrar faltas ya registradas en la 2.ª parte
+      clock.half = 2;
+      if (prevStatus === 'pre' || prevStatus === 'half1') {
+        clock.remainingMs =
+          typeof live.half2RemainingMs === 'number' ? live.half2RemainingMs : clock.durationMs;
+        const events = getMatchEvents(match.id);
+        const hasH2TeamFouls = events.some((e) => e.type === 'foul_against' && e.half === 2);
+        const hasH2OppFouls = events.some((e) => e.type === 'foul_for' && e.half === 2);
+        if (!hasH2TeamFouls) live.teamFouls.half2 = 0;
+        if (!hasH2OppFouls) live.opponentFouls.half2 = 0;
+        const times = ensurePlayerTimes(live);
+        Object.keys(times).forEach((id) => {
+          times[id].stintMs = 0;
+        });
+      }
+    } else if (newStatus === 'half2') {
+      clock.half = 2;
+      if (typeof live.half2RemainingMs === 'number') {
+        clock.remainingMs = live.half2RemainingMs;
+      } else if (prevHalf === 1 || clock.remainingMs === 0) {
+        clock.remainingMs = clock.durationMs;
+      }
+      if (prevHalf === 1 && prevStatus !== 'halftime') {
+        const times = ensurePlayerTimes(live);
+        Object.keys(times).forEach((id) => {
+          times[id].stintMs = 0;
+        });
+      }
+      const ht = ensureHalftimeTimer(live);
+      ht.open = false;
+      ht.running = false;
+      ht.startedAt = null;
+    } else if (newStatus === 'finished') {
+      const ht = ensureHalftimeTimer(live);
+      ht.open = false;
+      ht.running = false;
+      ht.startedAt = null;
+      state.pinnedPlayerId = null;
+      state.subEnteringId = null;
+      state.multiSubMode = false;
+    }
+    await persistMatch(match);
+    notify('phase');
+  }
+
+  async function finishFirstHalfAuto() {
+    const match = getActiveMatch();
+    if (!match) return;
+    const now = Date.now();
+    const live = match.liveState;
+    const clock = live.clock;
+
+    consolidateRunningPlayerTimes(match, now);
+    clock.remainingMs = 0;
+    clock.running = false;
+    clock.lastStartedAt = null;
+
+    if (match.status === 'pre' || match.status === 'half1') {
+      pushUndo(match, 'Fin 1.ª Parte → Descanso', null);
+      live.half1RemainingMs = 0;
+      match.status = 'halftime';
+      clock.half = 2;
+      clock.remainingMs =
+        typeof live.half2RemainingMs === 'number' ? live.half2RemainingMs : clock.durationMs;
+      const events = getMatchEvents(match.id);
+      const hasH2TeamFouls = events.some((e) => e.type === 'foul_against' && e.half === 2);
+      const hasH2OppFouls = events.some((e) => e.type === 'foul_for' && e.half === 2);
+      if (!hasH2TeamFouls) live.teamFouls.half2 = 0;
+      if (!hasH2OppFouls) live.opponentFouls.half2 = 0;
+      const times = ensurePlayerTimes(live);
+      Object.keys(times).forEach((id) => {
+        times[id].stintMs = 0;
+      });
+      live.halftimeTimer = {
+        open: true,
+        durationMs: DEFAULT_HALFTIME_MS,
+        remainingMs: DEFAULT_HALFTIME_MS,
+        running: true,
+        startedAt: now
+      };
+    }
+
+    await persistMatch(match);
+    notify('phase');
+  }
+
+  async function toggleHalftimeTimer() {
+    const match = getActiveMatch();
+    if (!match) return;
+    const now = Date.now();
+    const ht = ensureHalftimeTimer(match.liveState);
+    if (ht.running) {
+      ht.remainingMs = getHalftimeRemainingMs(ht, now);
+      ht.running = false;
+      ht.startedAt = null;
+    } else if (ht.remainingMs > 0) {
+      ht.running = true;
+      ht.startedAt = now;
+    }
+    await persistMatch(match);
+    notify('halftime_timer');
+  }
+
+  async function adjustHalftimeTimer(deltaSec) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const now = Date.now();
+    const ht = ensureHalftimeTimer(match.liveState);
+    const cur = getHalftimeRemainingMs(ht, now);
+    ht.remainingMs = Math.max(0, Math.min(30 * 60 * 1000, cur + deltaSec * 1000));
+    if (ht.running) {
+      ht.startedAt = now;
+      if (ht.remainingMs === 0) {
+        ht.running = false;
+        ht.startedAt = null;
+      }
+    }
+    await persistMatch(match);
+    notify('halftime_timer');
+  }
+
+  async function setHalftimeTimerMinutes(minutes) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const now = Date.now();
+    const ms = Math.max(60 * 1000, Math.min(30 * 60 * 1000, Number(minutes) * 60 * 1000));
+    const ht = ensureHalftimeTimer(match.liveState);
+    ht.durationMs = ms;
+    ht.remainingMs = ms;
+    ht.running = true;
+    ht.startedAt = now;
+    await persistMatch(match);
+    notify('halftime_timer');
+  }
+
+  async function closeHalftimeOverlay(startSecondHalf) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const live = match.liveState;
+    const ht = ensureHalftimeTimer(live);
+    ht.open = false;
+    ht.running = false;
+    ht.startedAt = null;
+
+    if (startSecondHalf) {
+      const clock = live.clock;
+      match.status = 'half2';
+      clock.half = 2;
+      if (clock.remainingMs <= 0) {
+        clock.remainingMs = clock.durationMs || global.FutsalTimer.HALF_DURATION_MS;
+      }
+      clock.running = true;
+      clock.lastStartedAt = Date.now();
+    }
+
+    await persistMatch(match);
+    notify(startSecondHalf ? 'phase' : 'halftime_timer');
+  }
+
+  function getActiveHalfForDisplay(match) {
+    if (!match) return 1;
+    if (match.status === 'halftime' || match.status === 'half2' || match.liveState.clock.half === 2) {
+      return 2;
+    }
+    return 1;
+  }
+
+  function getPlayerCardCount(matchId, playerId) {
+    const events = getMatchEvents(matchId);
+    let yellow = 0;
+    let red = 0;
+    events.forEach((ev) => {
+      if (ev.playerId === playerId) {
+        if (ev.type === 'card_yellow') yellow += 1;
+        if (ev.type === 'card_red') red += 1;
+      }
+    });
+    return { yellow, red, expelled: red > 0 || yellow >= 2 };
+  }
+
+  // Registro rápido de pases / pérdidas (sin saturar cronología)
+  async function recordQuickCounter(counterKey, playerId, label) {
+    const match = getActiveMatch();
+    if (!match) return null;
+    pushUndo(match, label, null);
+    ensureMatchStartedOnAction(match, true);
+    const counters = match.liveState.counters;
+    if (!counters[counterKey]) counters[counterKey] = {};
+    counters[counterKey][playerId] = (counters[counterKey][playerId] || 0) + 1;
+    await persistMatch(match);
+    notify('live');
+    return true;
+  }
+
+  // Registro de evento con momento del partido
+  async function recordEvent(payload) {
+    const match = getActiveMatch();
+    if (!match) return null;
+
+    const live = match.liveState;
+    const isCardExpulsion =
+      Boolean(payload.playerId) &&
+      (payload.type === 'card_red' ||
+        (payload.type === 'card_yellow' && getPlayerCardCount(match.id, payload.playerId).yellow >= 1));
+    const expelledOnCourt = isCardExpulsion && live.onCourtIds.includes(payload.playerId);
+
+    if (expelledOnCourt) {
+      consolidateRunningPlayerTimes(match, Date.now());
+    }
+
+    const clock = live.clock;
+    const remainingMs = global.FutsalTimer.getRemainingMs(clock);
+    const elapsedSec = global.FutsalTimer.getElapsedSeconds(clock);
+    const half = getActiveHalfForDisplay(match);
+
+    const ev = {
+      id: uid('ev'),
+      matchId: match.id,
+      half,
+      remainingMs,
+      elapsedSec,
+      type: payload.type,
+      playerId: payload.playerId || null,
+      assistPlayerId: payload.assistPlayerId || null,
+      playerInId: payload.playerInId || null,
+      playerOutId: payload.playerOutId || null,
+      teamSide: payload.teamSide || null,
+      onCourtIds:
+        payload.type === 'goal' || payload.type === 'goal_conceded'
+          ? (live.onCourtIds || []).slice()
+          : null,
+      note: payload.note || '',
+      createdAt: Date.now()
+    };
+
+    pushUndo(match, payload.label || payload.type, ev.id);
+    ensureMatchStartedOnAction(match, payload.type !== 'timeout');
+
+    let penaltyReleasedByGoal = false;
+    if (payload.type === 'goal') {
+      live.teamScore += 1;
+    } else if (payload.type === 'goal_conceded') {
+      live.opponentScore += 1;
+      // En fútbol sala, si encajamos gol jugando en inferioridad (<5), se levanta la sanción más antigua
+      if ((live.onCourtIds || []).length < 5) {
+        const activePen = ensurePenalties(live).find((p) => !p.completed);
+        if (activePen) {
+          activePen.remainingMs = 0;
+          activePen.completed = true;
+          penaltyReleasedByGoal = true;
+        }
+      }
+    } else if (payload.type === 'foul_for') {
+      // Falta a favor suma 1 falta al rival
+      if (half === 1) live.opponentFouls.half1 += 1;
+      else live.opponentFouls.half2 += 1;
+    } else if (payload.type === 'foul_against') {
+      // Falta en contra suma 1 falta a nuestro equipo
+      if (half === 1) live.teamFouls.half1 += 1;
+      else live.teamFouls.half2 += 1;
+    } else if (payload.type === 'timeout') {
+      const to = ensureTimeouts(live);
+      const key = (payload.teamSide === 'opp' ? 'opp' : 'team') + 'H' + half;
+      to[key] = true;
+    }
+
+    if (expelledOnCourt) {
+      const idx = live.onCourtIds.indexOf(payload.playerId);
+      if (idx !== -1) {
+        live.onCourtIds.splice(idx, 1);
+      }
+      if (!live.benchIds.includes(payload.playerId)) {
+        live.benchIds.push(payload.playerId);
+      }
+      const times = ensurePlayerTimes(live);
+      if (times[payload.playerId]) {
+        times[payload.playerId].stintMs = 0;
+      }
+      ensurePenalties(live).push({
+        id: uid('pen'),
+        playerId: payload.playerId,
+        remainingMs: 120000,
+        completed: false
+      });
+      live.currentGoalkeeperId = live.onCourtIds[0] || null;
+      if (state.pinnedPlayerId === payload.playerId) {
+        state.pinnedPlayerId = null;
+      }
+    }
+
+    if (!state.eventsByMatch[match.id]) state.eventsByMatch[match.id] = [];
+    state.eventsByMatch[match.id].push(ev);
+
+    await Promise.all([
+      global.FutsalDB.put('events', ev),
+      persistMatch(match)
+    ]);
+
+    state.lastPenaltyReleasedAt = penaltyReleasedByGoal ? Date.now() : 0;
+    notify('event');
+    return ev;
+  }
+
+  async function requestTimeout(side) {
+    const match = getActiveMatch();
+    if (!match) return null;
+    const live = match.liveState;
+    const half = getActiveHalfForDisplay(match);
+    const to = ensureTimeouts(live);
+    const key = (side === 'opp' ? 'opp' : 'team') + 'H' + half;
+    if (to[key]) {
+      return { alreadyUsed: true, half };
+    }
+
+    await pauseClockIfRunning(match);
+    const teamLabel = side === 'opp' ? (match.opponentName || 'Rival') : (state.settings.teamName || 'Nuestro Equipo');
+    const ev = await recordEvent({
+      type: 'timeout',
+      teamSide: side === 'opp' ? 'opp' : 'team',
+      note: `TM: ${teamLabel}`,
+      label: `Tiempo muerto (${teamLabel})`
+    });
+    return { alreadyUsed: false, half, ev };
+  }
+
+  // Asignar jugador opcional a una falta recién registrada
+  async function assignPlayerToEvent(eventId, playerId) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const events = getMatchEvents(match.id);
+    const ev = events.find((e) => e.id === eventId);
+    if (!ev) return;
+    ev.playerId = playerId;
+    await global.FutsalDB.put('events', ev);
+    notify('event');
+  }
+
+  // Sustitución en 2 toques (Banquillo -> Pista)
+  async function performSubstitution(benchPlayerId, courtPlayerId) {
+    const match = getActiveMatch();
+    if (!match) return false;
+    const live = match.liveState;
+    const courtIdx = live.onCourtIds.indexOf(courtPlayerId);
+    const benchIdx = live.benchIds.indexOf(benchPlayerId);
+    if (courtIdx === -1 || benchIdx === -1) return false;
+
+    const cardInfo = getPlayerCardCount(match.id, benchPlayerId);
+    if (cardInfo.expelled) {
+      global.FutsalUIKit.showToast('Jugador expulsado: no puede volver a pista');
+      return false;
+    }
+
+    const clock = live.clock;
+    consolidateRunningPlayerTimes(match, Date.now());
+    const ev = {
+      id: uid('ev'),
+      matchId: match.id,
+      half: getActiveHalfForDisplay(match),
+      remainingMs: global.FutsalTimer.getRemainingMs(clock),
+      elapsedSec: global.FutsalTimer.getElapsedSeconds(clock),
+      type: 'sub',
+      playerId: benchPlayerId,
+      playerInId: benchPlayerId,
+      playerOutId: courtPlayerId,
+      note: courtIdx === 0 ? 'Cambio en portería' : '',
+      createdAt: Date.now()
+    };
+
+    pushUndo(match, 'Sustitución', ev.id);
+    ensureMatchStartedOnAction(match, false);
+
+    const times = ensurePlayerTimes(live);
+    times[courtPlayerId].stintMs = 0;
+    times[benchPlayerId].stintMs = 0;
+
+    live.onCourtIds[courtIdx] = benchPlayerId;
+    live.benchIds[benchIdx] = courtPlayerId;
+
+    // La 1.ª fila (índice 0) siempre es el portero actual en pista
+    if (courtIdx === 0) {
+      live.currentGoalkeeperId = benchPlayerId;
+    } else {
+      // Si entra un jugador con demarcación Portero y el que está en fila 0 NO es portero, mantenemos la fila 0 explícita,
+      // pero el botón rápido de POR permite promoverlo si hace falta.
+      live.currentGoalkeeperId = live.onCourtIds[0];
+    }
+    if (state.pinnedPlayerId === courtPlayerId) {
+      state.pinnedPlayerId = null;
+    }
+    state.subEnteringId = null;
+
+    if (!state.eventsByMatch[match.id]) state.eventsByMatch[match.id] = [];
+    state.eventsByMatch[match.id].push(ev);
+
+    await Promise.all([
+      global.FutsalDB.put('events', ev),
+      persistMatch(match)
+    ]);
+    notify('sub');
+    return true;
+  }
+
+  // Entrada desde banquillo cuando hay menos de 5 en pista (p. ej. tras cumplirse sanción por expulsión)
+  async function enterCourtFromBench(benchPlayerId) {
+    const match = getActiveMatch();
+    if (!match) return false;
+    const live = match.liveState;
+    if (live.onCourtIds.length >= 5) return false;
+    const benchIdx = live.benchIds.indexOf(benchPlayerId);
+    if (benchIdx === -1) return false;
+
+    const cardInfo = getPlayerCardCount(match.id, benchPlayerId);
+    if (cardInfo.expelled) {
+      global.FutsalUIKit.showToast('Jugador expulsado: no puede volver a pista');
+      return false;
+    }
+
+    const now = Date.now();
+    consolidateRunningPlayerTimes(match, now);
+    const clock = live.clock;
+    const ev = {
+      id: uid('ev'),
+      matchId: match.id,
+      half: getActiveHalfForDisplay(match),
+      remainingMs: global.FutsalTimer.getRemainingMs(clock),
+      elapsedSec: global.FutsalTimer.getElapsedSeconds(clock),
+      type: 'sub',
+      playerId: benchPlayerId,
+      playerInId: benchPlayerId,
+      playerOutId: null,
+      note: 'Completa quinteto',
+      createdAt: now
+    };
+
+    pushUndo(match, 'Entrada a pista', ev.id);
+    ensureMatchStartedOnAction(match, false);
+
+    const times = ensurePlayerTimes(live);
+    times[benchPlayerId].stintMs = 0;
+
+    live.benchIds.splice(benchIdx, 1);
+    live.onCourtIds.push(benchPlayerId);
+    if (live.onCourtIds.length === 1) {
+      live.currentGoalkeeperId = benchPlayerId;
+    }
+    const penalties = ensurePenalties(live);
+    if (penalties.length > 0) {
+      const completedIdx = penalties.findIndex((p) => p.completed || p.remainingMs === 0);
+      if (completedIdx >= 0) penalties.splice(completedIdx, 1);
+      else penalties.shift();
+    }
+    if (live.onCourtIds.length >= 5) {
+      live.penalties = [];
+    }
+    state.subEnteringId = null;
+
+    if (!state.eventsByMatch[match.id]) state.eventsByMatch[match.id] = [];
+    state.eventsByMatch[match.id].push(ev);
+
+    await Promise.all([
+      global.FutsalDB.put('events', ev),
+      persistMatch(match)
+    ]);
+    notify('sub');
+    return true;
+  }
+
+  // Promover a un jugador en pista a Portero (pasa siempre a la 1.ª fila)
+  async function setCourtGoalkeeper(playerId) {
+    const match = getActiveMatch();
+    if (!match) return;
+    const live = match.liveState;
+    const idx = live.onCourtIds.indexOf(playerId);
+    if (idx <= 0) return;
+
+    const cardInfo = getPlayerCardCount(match.id, playerId);
+    if (cardInfo.expelled) {
+      global.FutsalUIKit.showToast('Jugador expulsado');
+      return;
+    }
+
+    consolidateRunningPlayerTimes(match, Date.now());
+    pushUndo(match, 'Cambio de portero en pista', null);
+    const prevGk = live.onCourtIds[0];
+    live.onCourtIds[0] = playerId;
+    live.onCourtIds[idx] = prevGk;
+    live.currentGoalkeeperId = playerId;
+    state.subEnteringId = null;
+
+    await persistMatch(match);
+    notify('gk');
+  }
+
+  async function undoLastAction() {
+    const match = getActiveMatch();
+    const stack = match ? undoStacksByMatch[match.id] : null;
+    if (!match || !Array.isArray(stack) || stack.length === 0) {
+      return null;
+    }
+    const now = Date.now();
+    const peek = stack[stack.length - 1];
+    const isClockChangingUndo = peek.label === 'Cambio fase' || peek.label === 'Reinicio reloj';
+
+    const beforeCourtIds = (match.liveState.onCourtIds || []).slice();
+    let preservedClock = null;
+    let preservedPlayerTimes = null;
+
+    if (!isClockChangingUndo) {
+      consolidateRunningPlayerTimes(match, now);
+      preservedClock = clone(match.liveState.clock);
+      preservedPlayerTimes = clone(match.liveState.playerTimes || {});
+    }
+
+    const last = stack.pop();
+    const prevClockBeforeAction = last.liveState && last.liveState.clock ? clone(last.liveState.clock) : null;
+
+    match.status = last.status;
+    match.liveState = last.liveState;
+
+    // Si no estamos deshaciendo un reinicio/cambio de fase, conservar el tiempo real transcurrido
+    if (!isClockChangingUndo && preservedClock) {
+      match.liveState.clock = preservedClock;
+      const afterCourtIds = match.liveState.onCourtIds || [];
+      const lineupChanged =
+        beforeCourtIds.length !== afterCourtIds.length ||
+        beforeCourtIds.some((id, idx) => id !== afterCourtIds[idx]);
+
+      if (lineupChanged) {
+        const prevRem = prevClockBeforeAction ? prevClockBeforeAction.remainingMs : preservedClock.remainingMs;
+        const sameHalf = prevClockBeforeAction && prevClockBeforeAction.half === preservedClock.half;
+        const deltaSinceAction = sameHalf ? Math.max(0, prevRem - preservedClock.remainingMs) : 0;
+        if (deltaSinceAction > 0) {
+          const times = ensurePlayerTimes(match.liveState);
+          afterCourtIds.forEach((id) => {
+            if (!times[id]) times[id] = { stintMs: 0, totalMs: 0 };
+            times[id].stintMs += deltaSinceAction;
+            times[id].totalMs += deltaSinceAction;
+          });
+        }
+      } else if (preservedPlayerTimes) {
+        match.liveState.playerTimes = preservedPlayerTimes;
+      }
+    } else if (match.liveState.clock) {
+      match.liveState.clock.running = false;
+      match.liveState.clock.lastStartedAt = null;
+    }
+
+    if (last.addedEventId) {
+      const list = state.eventsByMatch[match.id] || [];
+      state.eventsByMatch[match.id] = list.filter((e) => e.id !== last.addedEventId);
+      await global.FutsalDB.remove('events', last.addedEventId);
+    }
+
+    await persistMatch(match);
+    if (
+      state.pinnedPlayerId &&
+      (!(match.liveState.onCourtIds || []).includes(state.pinnedPlayerId) ||
+        getPlayerCardCount(match.id, state.pinnedPlayerId).expelled)
+    ) {
+      state.pinnedPlayerId = null;
+    }
+    notify('undo');
+    return last.label;
+  }
+
+  // Recalcular marcador, faltas y tiempos muertos tras editar/borrar un evento en Cronología
+  async function recalculateMatchFromEvents(matchId) {
+    const match = state.matches.find((m) => m.id === matchId);
+    if (!match) return;
+    const events = getMatchEvents(matchId);
+    let teamScore = 0;
+    let opponentScore = 0;
+    const teamFouls = { half1: 0, half2: 0 };
+    const opponentFouls = { half1: 0, half2: 0 };
+    const timeouts = { teamH1: false, teamH2: false, oppH1: false, oppH2: false };
+
+    events.forEach((ev) => {
+      if (ev.type === 'goal') teamScore += 1;
+      if (ev.type === 'goal_conceded') opponentScore += 1;
+      if (ev.type === 'foul_against') {
+        if (ev.half === 2) teamFouls.half2 += 1;
+        else teamFouls.half1 += 1;
+      }
+      if (ev.type === 'foul_for') {
+        if (ev.half === 2) opponentFouls.half2 += 1;
+        else opponentFouls.half1 += 1;
+      }
+      if (ev.type === 'timeout') {
+        const key = (ev.teamSide === 'opp' ? 'opp' : 'team') + (ev.half === 2 ? 'H2' : 'H1');
+        timeouts[key] = true;
+      }
+    });
+
+    match.liveState.teamScore = teamScore;
+    match.liveState.opponentScore = opponentScore;
+    match.liveState.teamFouls = teamFouls;
+    match.liveState.opponentFouls = opponentFouls;
+    match.liveState.timeouts = timeouts;
+    await persistMatch(match);
+    notify('recalc');
+  }
+
+  async function deleteEvent(matchId, eventId) {
+    const list = state.eventsByMatch[matchId] || [];
+    state.eventsByMatch[matchId] = list.filter((e) => e.id !== eventId);
+    await global.FutsalDB.remove('events', eventId);
+    await recalculateMatchFromEvents(matchId);
+    notify('timeline');
+  }
+
+  async function updateEvent(matchId, eventId, patch) {
+    const list = state.eventsByMatch[matchId] || [];
+    const ev = list.find((e) => e.id === eventId);
+    if (!ev) return;
+    Object.assign(ev, patch);
+    await global.FutsalDB.put('events', ev);
+    await recalculateMatchFromEvents(matchId);
+    notify('timeline');
+  }
+
+  function setPinnedPlayer(playerId) {
+    state.pinnedPlayerId = playerId || null;
+    notify('pin_select');
+  }
+
+  function togglePinnedPlayer(playerId) {
+    const match = getActiveMatch();
+    if (!match || !playerId) {
+      state.pinnedPlayerId = null;
+      notify('pin_select');
+      return;
+    }
+    const cInfo = getPlayerCardCount(match.id, playerId);
+    if (cInfo.expelled || !(match.liveState.onCourtIds || []).includes(playerId)) {
+      return;
+    }
+    state.pinnedPlayerId = state.pinnedPlayerId === playerId ? null : playerId;
+    notify('pin_select');
+  }
+
+  function getPlayerById(id) {
+    return state.players.find((p) => p.id === id) || null;
+  }
+
+  function setView(viewName) {
+    state.activeView = viewName;
+    notify('view');
+  }
+
+  global.FutsalState = {
+    state,
+    uid,
+    init,
+    subscribe,
+    notify,
+    getActiveMatch,
+    getMatchEvents,
+    getPlayerById,
+    getPlayerStatus,
+    getActiveHalfForDisplay,
+    getPlayerCardCount,
+    getPlayerLiveTime,
+    getLivePenalties,
+    getHalftimeRemainingMs,
+    saveTeamSettings,
+    savePlayer,
+    deletePlayer,
+    setPlayerStatus,
+    updatePlayerNotes,
+    togglePlayerActive,
+    hasPlayerHistory,
+    createMatch,
+    updateMatchInfo,
+    deleteMatch,
+    setActiveMatch,
+    getUndoCount,
+    startClock,
+    pauseClock,
+    toggleClock,
+    resetCurrentHalfClock,
+    adjustClockSeconds,
+    setExactClock,
+    setMatchPhase,
+    finishFirstHalfAuto,
+    toggleHalftimeTimer,
+    adjustHalftimeTimer,
+    setHalftimeTimerMinutes,
+    closeHalftimeOverlay,
+    recordQuickCounter,
+    recordEvent,
+    requestTimeout,
+    assignPlayerToEvent,
+    performSubstitution,
+    enterCourtFromBench,
+    setCourtGoalkeeper,
+    undoLastAction,
+    deleteEvent,
+    updateEvent,
+    setPinnedPlayer,
+    togglePinnedPlayer,
+    setView
+  };
+})(window);

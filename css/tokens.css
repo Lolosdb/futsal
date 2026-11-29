@@ -1,0 +1,120 @@
+:root {
+  /* =========================================================
+     Futsal Live — Sistema de Diseño Global (Tokens)
+     ========================================================= */
+
+  /* Superficies y texto de alto contraste para pabellón */
+  --bg-app: #F3F6FA;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F8FAFC;
+  --bg-surface-muted: #EEF2F7;
+  --bg-header: #0F172A;
+  --bg-header-soft: #1E293B;
+  --bg-live-canvas-start: #111C30;
+  --bg-live-canvas-end: #1A2B47;
+
+  --text-main: #0F172A;
+  --text-secondary: #334155;
+  --text-muted: #64748B;
+  --text-inverse: #F8FAFC;
+
+  /* Bordes */
+  --border-subtle: #E2E8F0;
+  --border-default: #CBD5E1;
+  --border-strong: #94A3B8;
+  --border-dark: rgba(148, 163, 184, 0.24);
+
+  /* Paleta principal y secundaria */
+  --brand-primary: #2563EB;
+  --brand-primary-hover: #1D4ED8;
+  --brand-primary-soft: #EFF6FF;
+  --brand-primary-border: #BFDBFE;
+  --brand-secondary: #1E293B;
+  --brand-secondary-hover: #0F172A;
+
+  /* Colores semánticos */
+  --sem-success: #16A34A;
+  --sem-success-dark: #15803D;
+  --sem-success-soft: #ECFDF5;
+  --sem-success-border: #A7F3D0;
+  --sem-success-text: #065F46;
+
+  --sem-warning: #D97706;
+  --sem-warning-bright: #F59E0B;
+  --sem-warning-soft: #FFFBEB;
+  --sem-warning-border: #FDE68A;
+  --sem-warning-text: #92400E;
+
+  --sem-danger: #DC2626;
+  --sem-danger-dark: #B91C1C;
+  --sem-danger-soft: #FEF2F2;
+  --sem-danger-border: #FECACA;
+  --sem-danger-text: #991B1B;
+
+  --sem-info: #0284C7;
+  --sem-info-soft: #F0F9FF;
+  --sem-info-border: #BAE6FD;
+  --sem-info-text: #075985;
+
+  /* Zonas diferenciadas en Partido en Vivo */
+  --zone-attack-bg: #F0FDF6;
+  --zone-attack-border: #86EFAC;
+  --zone-attack-title: #166534;
+
+  --zone-defense-bg: #FEF2F2;
+  --zone-defense-border: #FCA5A5;
+  --zone-defense-title: #991B1B;
+
+  --zone-common-bg: #EFF6FF;
+  --zone-common-border: #93C5FD;
+  --zone-common-title: #1E40AF;
+
+  /* Alias semánticos de compatibilidad */
+  --btn-green: var(--sem-success);
+  --btn-green-dark: var(--sem-success-dark);
+  --btn-green-soft: #DCFCE7;
+  --btn-goal: #059669;
+  --btn-red: var(--sem-danger);
+  --btn-red-dark: var(--sem-danger-dark);
+  --btn-red-soft: #FEE2E2;
+  --btn-amber: var(--sem-warning);
+  --btn-amber-soft: #FEF3C7;
+  --btn-blue: var(--brand-primary);
+  --btn-blue-dark: var(--brand-primary-hover);
+  --btn-blue-soft: #DBEAFE;
+  --btn-slate: #334155;
+
+  /* Estados */
+  --foul-warn: var(--sem-warning-bright);
+  --foul-danger: #EF4444;
+  --sub-in-bg: #DCFCE7;
+  --sub-in-border: var(--sem-success);
+  --selected-ring: var(--brand-primary);
+
+  /* Escala de espaciado y alturas de control */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --control-h: 40px;
+  --control-h-sm: 34px;
+  --control-h-lg: 46px;
+
+  /* Radios, sombras y foco */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 6px 16px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 16px 36px rgba(15, 23, 42, 0.22);
+  --ring-focus: 0 0 0 3px rgba(37, 99, 235, 0.18);
+
+  /* Tipografía */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+}

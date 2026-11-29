@@ -1,0 +1,819 @@
+(function (global) {
+  'use strict';
+
+  // Selección temporal en formulario de nuevo / editar partido
+  let isFormOpen = false;
+  let editingMatchId = null;
+  let draftTitle = '';
+  let draftDate = '';
+  let draftOpponent = '';
+  let draftOpponentShort = '';
+  let draftHalfMinutes = null;
+  let draftStarters = [];
+  let draftBench = [];
+  let draftOpponentShirt = '#DC2626';
+  let draftOpponentShorts = '#111827';
+
+  function openListView() {
+    resetDraftForm();
+    isFormOpen = false;
+  }
+
+  function resetDraftForm() {
+    editingMatchId = null;
+    draftTitle = '';
+    draftDate = '';
+    draftOpponent = '';
+    draftOpponentShort = '';
+    draftHalfMinutes = null;
+    draftStarters = [];
+    draftBench = [];
+    draftOpponentShirt = '#DC2626';
+    draftOpponentShorts = '#111827';
+  }
+
+  function getSelectablePlayers() {
+    const players = global.FutsalState.state.players;
+    const selectedSet = new Set(draftStarters.concat(draftBench));
+    return players.filter((p) => global.FutsalState.getPlayerStatus(p) !== 'inactive' || selectedSet.has(p.id));
+  }
+
+  function applyAutoLineup() {
+    const activePlayers = global.FutsalState.state.players.filter(
+      (p) => global.FutsalState.getPlayerStatus(p) === 'active'
+    );
+    if (activePlayers.length === 0) {
+      draftStarters = [];
+      draftBench = [];
+      return;
+    }
+    const gk = activePlayers.find((p) => p.position === 'Portero') || activePlayers[0];
+    const others = activePlayers.filter((p) => p.id !== gk.id);
+    draftStarters = [gk.id].concat(others.slice(0, 4).map((p) => p.id));
+    draftBench = others.slice(4).map((p) => p.id);
+  }
+
+  function normalizeDraftGoalkeeper() {
+    if (draftStarters.length === 0) return;
+    const first = global.FutsalState.getPlayerById(draftStarters[0]);
+    if (first && first.position === 'Portero') return;
+    const gkIdx = draftStarters.findIndex((id) => {
+      const p = global.FutsalState.getPlayerById(id);
+      return p && p.position === 'Portero';
+    });
+    if (gkIdx > 0) {
+      const [gkId] = draftStarters.splice(gkIdx, 1);
+      draftStarters.unshift(gkId);
+    }
+  }
+
+  function syncDraftDefaults() {
+    const players = global.FutsalState.state.players;
+    const activePlayers = players.filter((p) => global.FutsalState.getPlayerStatus(p) === 'active');
+    const validIds = new Set(players.map((p) => p.id));
+    draftStarters = draftStarters.filter((id) => validIds.has(id));
+    draftBench = draftBench.filter((id) => validIds.has(id) && !draftStarters.includes(id));
+
+    if (!editingMatchId && draftStarters.length === 0 && draftBench.length === 0 && activePlayers.length >= 5) {
+      applyAutoLineup();
+    }
+    normalizeDraftGoalkeeper();
+  }
+
+  function buildDraftPickerItemsHtml(selectablePlayers) {
+    const { escapeHtml } = global.FutsalUIKit;
+    if (selectablePlayers.length === 0) {
+      return '<div class="empty-state-msg" style="grid-column:1 / -1;">No hay jugadores activos en la plantilla.</div>';
+    }
+    const gkStarterCount = draftStarters.filter((id) => {
+      const pl = global.FutsalState.getPlayerById(id);
+      return pl && pl.position === 'Portero';
+    }).length;
+
+    return selectablePlayers
+      .map((p) => {
+        const starterIdx = draftStarters.indexOf(p.id);
+        const isStarter = starterIdx >= 0;
+        const isGk = starterIdx === 0;
+        const isBench = draftBench.includes(p.id);
+        const isOut = !isStarter && !isBench;
+
+        const cardClass = isGk
+          ? 'is-gk'
+          : isStarter
+          ? 'is-starter'
+          : isBench
+          ? 'is-bench'
+          : 'is-out';
+
+        let gkChipHtml = '';
+        if (isGk) {
+          gkChipHtml = `<span class="gk-toggle-chip active is-auto" title="${
+            gkStarterCount > 0 ? 'Portero inicial automático por demarcación' : 'Portero inicial seleccionado'
+          }">🧤 POR</span>`;
+        } else if (isStarter && (gkStarterCount === 0 || (gkStarterCount >= 2 && p.position === 'Portero'))) {
+          gkChipHtml = `<button type="button" class="gk-toggle-chip" data-pick-gk="${p.id}" title="Tocar para fijar como portero inicial">POR</button>`;
+        }
+
+        const plStatus = global.FutsalState.getPlayerStatus(p);
+        const statusSuffix =
+          plStatus === 'injured'
+            ? ' · 🤕 Lesión'
+            : plStatus === 'suspended'
+            ? ' · 🟨 Sanción'
+            : plStatus === 'inactive'
+            ? ' · Baja'
+            : '';
+
+        return `
+          <div class="squad-pick-card ${cardClass}" data-player-card="${p.id}">
+            <div class="squad-card-top">
+              <span class="squad-dorsal">${p.number}</span>
+              <div class="squad-player-info">
+                <div class="squad-player-name">${escapeHtml(p.name)}</div>
+                <div class="squad-player-pos">${escapeHtml(p.position)}${statusSuffix}</div>
+              </div>
+              ${gkChipHtml}
+            </div>
+            <div class="pick-seg-group" role="group" aria-label="Estado de ${escapeHtml(p.name)}">
+              <button type="button" class="pick-seg-btn is-starter ${isStarter ? 'active' : ''}" data-pick-player="${p.id}" data-pick-role="starter">Titular</button>
+              <button type="button" class="pick-seg-btn is-bench ${isBench ? 'active' : ''}" data-pick-player="${p.id}" data-pick-role="bench">Banquillo</button>
+              <button type="button" class="pick-seg-btn is-out ${isOut ? 'active' : ''}" data-pick-player="${p.id}" data-pick-role="out" title="No convocado">No</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function buildSquadCountersHtml(selectableCount) {
+    const outCount = Math.max(0, selectableCount - draftStarters.length - draftBench.length);
+    const starterClass = draftStarters.length === 5 ? 'is-starters' : 'is-starters is-incomplete';
+    return `
+      <span class="squad-pill ${starterClass}">★ Titulares ${draftStarters.length}/5</span>
+      <span class="squad-pill is-bench">🪑 Banquillo ${draftBench.length}</span>
+      <span class="squad-pill is-out">No conv. ${outCount}</span>
+    `;
+  }
+
+  function buildSquadHelperHtml() {
+    if (draftStarters.length === 5) {
+      const gk = global.FutsalState.getPlayerById(draftStarters[0]);
+      const gkText = gk ? `#${gk.number} ${global.FutsalUIKit.escapeHtml(gk.name)}` : 'Portero inicial';
+      const hasNaturalGk = draftStarters.some((id) => {
+        const pl = global.FutsalState.getPlayerById(id);
+        return pl && pl.position === 'Portero';
+      });
+      if (hasNaturalGk) {
+        return `<div class="squad-helper-note">🧤 Portero inicial: <strong>${gkText}</strong> (automático por demarcación)</div>`;
+      }
+      return `<div class="squad-helper-note">🧤 Portero inicial: <strong>${gkText}</strong> · Sin portero en el quinteto: toca <strong>POR</strong> en otro titular para cambiarlo.</div>`;
+    }
+    const diff = 5 - draftStarters.length;
+    return `<div class="squad-helper-note is-warn">Selecciona ${diff} titular${diff === 1 ? '' : 'es'} más para completar el quinteto inicial (5/5).</div>`;
+  }
+
+  function formatTeamStripLabel(fullName, shortName) {
+    const full = String(fullName || '').trim();
+    if (full && full.length <= 12) return full;
+    return global.FutsalUIKit.getTeamAcronym(fullName, shortName);
+  }
+
+  function statusBadge(status) {
+    const map = {
+      pre: 'Prepartido',
+      half1: '1.ª Parte',
+      halftime: 'Descanso',
+      half2: '2.ª Parte',
+      finished: 'Finalizado'
+    };
+    return map[status] || status;
+  }
+
+  function statusPillClass(status) {
+    if (status === 'finished') return 'is-finished';
+    if (status === 'half1' || status === 'halftime' || status === 'half2') return 'is-live';
+    return 'is-pre';
+  }
+
+  function buildJornadaOptionsHtml(selectedTitle) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const options = [];
+    for (let i = 1; i <= 40; i += 1) {
+      options.push(`Jornada ${i}`);
+    }
+    if (selectedTitle && !options.includes(selectedTitle)) {
+      options.unshift(selectedTitle);
+    }
+    return options
+      .map(
+        (label) =>
+          `<option value="${escapeHtml(label)}" ${label === selectedTitle ? 'selected' : ''}>${escapeHtml(label)}</option>`
+      )
+      .join('');
+  }
+
+  function extractJornadaNumber(title) {
+    const m = String(title || '').match(/\d+/);
+    return m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+  }
+
+  function sortMatchesByJornada(list) {
+    return list.slice().sort((a, b) => {
+      const ja = extractJornadaNumber(a.title);
+      const jb = extractJornadaNumber(b.title);
+      if (ja !== jb) return ja - jb;
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return da.localeCompare(db);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+  }
+
+  function renderMatchesView() {
+    const container = document.getElementById('view-matches');
+    if (!container || !container.classList.contains('active')) return;
+
+    const { matches, activeMatchId, settings } = global.FutsalState.state;
+    const { escapeHtml, renderKitSVG, PRESET_COLORS } = global.FutsalUIKit;
+
+    let editingMatch = editingMatchId ? matches.find((m) => m.id === editingMatchId) : null;
+    if (editingMatchId && !editingMatch) {
+      resetDraftForm();
+      editingMatch = null;
+    }
+
+    syncDraftDefaults();
+    const selectablePlayers = getSelectablePlayers();
+    const today = new Date().toISOString().slice(0, 10);
+
+    const maxJornada = matches.reduce((max, m) => {
+      const n = extractJornadaNumber(m.title);
+      return n < 1000 ? Math.max(max, n) : max;
+    }, 0);
+    const defaultJornada = `Jornada ${Math.min(40, Math.max(1, maxJornada + 1))}`;
+    const titleVal = draftTitle || (editingMatch ? editingMatch.title : defaultJornada);
+    const dateVal = draftDate || (editingMatch ? editingMatch.date : today);
+    const oppVal = draftOpponent;
+    const oppShortVal = draftOpponentShort;
+    const halfMinVal =
+      draftHalfMinutes !== null
+        ? draftHalfMinutes
+        : editingMatch
+        ? editingMatch.halfMinutes || Math.round(((editingMatch.liveState.clock && editingMatch.liveState.clock.durationMs) || global.FutsalTimer.HALF_DURATION_MS) / 60000)
+        : Number(settings.defaultHalfMinutes) || 25;
+
+    const lockLineup = Boolean(editingMatch && editingMatch.status !== 'pre');
+    const oppDisplayName = oppVal.trim() || oppShortVal.trim() || 'Equipo Rival';
+    const sortedMatches = sortMatchesByJornada(matches);
+
+    if (!isFormOpen) {
+      container.innerHTML = `
+        <div class="page-shell">
+          <div class="card matches-hero-bar">
+            <div class="match-card-title-wrap">
+              <span class="match-card-icon">📅</span>
+              <div>
+                <h2 style="margin:0;">Partidos (${sortedMatches.length})</h2>
+                <div class="match-card-sub">Ordenados por jornada · toca ▶ En Vivo para jugar o consulta estadísticas, cronología e informes</div>
+              </div>
+            </div>
+            <button type="button" id="btn-open-new-match" class="btn btn-success matches-create-cta">➕ Crear Partido</button>
+          </div>
+
+          ${
+            sortedMatches.length === 0
+              ? '<div class="card empty-matches-card"><p class="empty-state-msg">No hay partidos creados todavía. Pulsa <strong>➕ Crear Partido</strong> arriba para preparar tu calendario.</p></div>'
+              : `<div class="saved-matches-grid">
+                  ${sortedMatches
+                    .map((m) => {
+                      const isFinished = m.status === 'finished';
+                      const isActive = m.id === activeMatchId && !isFinished;
+                      const homeLabel = formatTeamStripLabel(settings.teamName, settings.teamShortName);
+                      const awayLabel = formatTeamStripLabel(m.opponentName, m.opponentShortName);
+                      const scoreContent =
+                        m.status === 'pre'
+                          ? '<div class="saved-match-score is-vs">VS</div>'
+                          : `<div class="saved-match-score">${m.liveState.teamScore} : ${m.liveState.opponentScore}</div>`;
+                      const statusText = isFinished
+                        ? ''
+                        : ` · <span class="pending-inline-tag">${m.status === 'pre' ? 'Pendiente' : statusBadge(m.status)}</span>`;
+
+                      return `
+                        <div class="saved-match-card ${isActive ? 'is-active' : ''}">
+                          <div class="saved-match-header-compact">
+                            <div class="saved-match-title-line" title="${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}">
+                              ${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}
+                            </div>
+                            <div class="saved-match-meta">${escapeHtml(m.date)} · ${m.halfMinutes || 25} min/parte${statusText}</div>
+                          </div>
+
+                          <div class="saved-match-score-strip">
+                            <span class="strip-team-name is-home" title="${escapeHtml(settings.teamName)}">${escapeHtml(homeLabel)}</span>
+                            ${renderKitSVG(settings.shirtColor, settings.shortsColor)}
+                            ${scoreContent}
+                            ${renderKitSVG(m.opponentColor, m.opponentShortsColor || '#111827')}
+                            <span class="strip-team-name is-away" title="${escapeHtml(m.opponentName)}">${escapeHtml(awayLabel)}</span>
+                          </div>
+
+                          ${
+                            isFinished
+                              ? `<div class="saved-match-actions-finished">
+                                  <div class="saved-match-actions-row is-two">
+                                    <button type="button" class="btn btn-sm btn-primary" data-stats-general="${m.id}">📊 Generales</button>
+                                    <button type="button" class="btn btn-sm btn-dark" data-stats-players="${m.id}">👥 Por jugador</button>
+                                  </div>
+                                  <div class="saved-match-actions-row is-three-del">
+                                    <button type="button" class="btn btn-sm btn-timeline-action" data-match-timeline="${m.id}">📋 Cronología</button>
+                                    <button type="button" class="btn btn-sm btn-success" data-download-match="${m.id}">📥 Descargar</button>
+                                    <button type="button" class="btn btn-sm btn-danger btn-icon-del" data-del-match="${m.id}" title="Borrar partido" aria-label="Borrar partido">🗑️</button>
+                                  </div>
+                                </div>`
+                              : `<div class="saved-match-actions is-pending">
+                                  <button type="button" class="btn btn-sm btn-primary" data-open-match="${m.id}">▶ En Vivo</button>
+                                  <button type="button" class="btn btn-sm btn-icon-action" data-edit-match="${m.id}" title="Editar partido" aria-label="Editar partido">✏️</button>
+                                  <button type="button" class="btn btn-sm btn-danger btn-icon-del" data-del-match="${m.id}" title="Borrar partido" aria-label="Borrar partido">🗑️</button>
+                                </div>`
+                          }
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+          }
+        </div>
+      `;
+      bindMatchesEvents(container, editingMatch, lockLineup);
+      return;
+    }
+
+    container.innerHTML = `
+      <div class="page-shell">
+        <div class="match-builder-wrap">
+          <!-- Crear / Editar Partido -->
+          <div class="card match-builder-card">
+            <div class="match-card-head">
+              <div class="match-card-title-wrap">
+                <button type="button" id="btn-back-to-matches" class="btn-back-pill">← Volver a Partidos</button>
+                <div>
+                  <h2>${editingMatch ? 'Editar Partido' : 'Nuevo Partido'}</h2>
+                </div>
+              </div>
+            </div>
+
+            <form id="new-match-form" class="form-stack">
+              <!-- Bloque 1: Datos básicos y duración -->
+              <div class="match-section-block">
+                <div class="match-section-label">1. Datos del encuentro</div>
+                <div class="match-meta-row-top">
+                  <div class="field">
+                    <label for="mt-title">Jornada</label>
+                    <select id="mt-title">
+                      ${buildJornadaOptionsHtml(titleVal)}
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="mt-date">Fecha</label>
+                    <input id="mt-date" type="date" value="${escapeHtml(dateVal)}" />
+                  </div>
+                  <div class="field field-duration">
+                    <label for="mt-half-min">Duración (min/parte)</label>
+                    <div class="duration-field-row">
+                      <input id="mt-half-min" type="number" min="5" max="60" required value="${halfMinVal}" ${lockLineup ? 'disabled' : ''} />
+                      <div class="duration-presets">
+                        ${[20, 25, 30]
+                          .map(
+                            (mins) =>
+                              `<button type="button" class="dur-chip ${Number(halfMinVal) === mins ? 'active' : ''}" data-half-preset="${mins}" ${
+                                lockLineup ? 'disabled' : ''
+                              }>${mins}'</button>`
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="match-meta-row-rival">
+                  <div class="field field-rival-name">
+                    <label for="mt-opponent">Equipo rival</label>
+                    <input id="mt-opponent" type="text" required maxlength="36" placeholder="Ej. Marino das Figueiras" value="${escapeHtml(oppVal)}" />
+                  </div>
+                  <div class="field field-rival-short">
+                    <label for="mt-opp-short">Siglas</label>
+                    <input id="mt-opp-short" type="text" maxlength="8" placeholder="MdF" value="${escapeHtml(oppShortVal)}" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bloque 2: Cara a Cara y Equipación Rival -->
+              <div class="match-section-block">
+                <div class="match-section-label">2. Cara a cara y equipación rival</div>
+                <div class="vs-kit-banner">
+                  <div class="vs-side">
+                    <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
+                    <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
+                  </div>
+                  <span class="vs-badge">VS</span>
+                  <div class="vs-side is-away">
+                    <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
+                    <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
+                  </div>
+                </div>
+
+                <div class="kit-pickers-row">
+                  <div class="kit-pick-box field">
+                    <label>Camiseta rival</label>
+                    <div class="color-palette" data-opp-target="shirt">
+                      ${PRESET_COLORS.map(
+                        (c) => `<button type="button" class="color-swatch ${draftOpponentShirt.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}" data-color="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>`
+                      ).join('')}
+                      <input type="color" id="mt-opp-shirt" class="color-custom-input" value="${draftOpponentShirt}" title="Elegir otro color de camiseta" />
+                    </div>
+                  </div>
+
+                  <div class="kit-pick-box field">
+                    <label>Pantalón rival</label>
+                    <div class="color-palette" data-opp-target="shorts">
+                      ${PRESET_COLORS.map(
+                        (c) => `<button type="button" class="color-swatch ${draftOpponentShorts.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}" data-color="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>`
+                      ).join('')}
+                      <input type="color" id="mt-opp-shorts" class="color-custom-input" value="${draftOpponentShorts}" title="Elegir otro color de pantalón" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Bloque 3: Convocatoria inicial en tarjetas -->
+              ${
+                lockLineup
+                  ? '<div class="alert-banner is-warning">Este partido ya ha comenzado: puedes editar título, fecha, rival y equipación sin alterar la alineación ni el reloj en curso.</div>'
+                  : `
+                <div class="match-section-block">
+                  <div class="squad-toolbar">
+                    <div class="match-section-label">3. Convocatoria (1 toque por estado)</div>
+                  </div>
+
+                  <div id="draft-squad-counter" class="squad-counters">
+                    ${buildSquadCountersHtml(selectablePlayers.length)}
+                  </div>
+
+                  <div id="draft-squad-helper">
+                    ${buildSquadHelperHtml()}
+                  </div>
+
+                  <div id="draft-squad-picker" class="squad-picker-grid">
+                    ${buildDraftPickerItemsHtml(selectablePlayers)}
+                  </div>
+
+                  ${
+                    selectablePlayers.length < 5
+                      ? '<div class="alert-banner is-danger">Necesitas al menos 5 jugadores activos en Equipo.</div>'
+                      : ''
+                  }
+                </div>
+              `
+              }
+
+              <div class="match-submit-bar">
+                <span class="card-subtitle">${editingMatch ? 'Los cambios se guardan al instante en el dispositivo' : 'Se añadirá a la lista de partidos por jornada'}</span>
+                <button id="mt-submit-btn" type="submit" class="btn btn-success btn-lg match-submit-cta" ${!lockLineup && draftStarters.length !== 5 ? 'disabled' : ''}>
+                  ${editingMatch ? '💾 Guardar cambios del partido' : '💾 Guardar Partido'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+
+    bindMatchesEvents(container, editingMatch, lockLineup);
+  }
+
+  function refreshDraftPickerDom(container) {
+    const picker = container.querySelector('#draft-squad-picker');
+    const counter = container.querySelector('#draft-squad-counter');
+    const helper = container.querySelector('#draft-squad-helper');
+    const submitBtn = container.querySelector('#mt-submit-btn');
+    if (!picker) return;
+
+    const selectable = getSelectablePlayers();
+    picker.innerHTML = buildDraftPickerItemsHtml(selectable);
+
+    if (counter) {
+      counter.innerHTML = buildSquadCountersHtml(selectable.length);
+    }
+    if (helper) {
+      helper.innerHTML = buildSquadHelperHtml();
+    }
+    if (submitBtn) {
+      submitBtn.disabled = draftStarters.length !== 5;
+    }
+    bindDraftPickerClicks(container);
+  }
+
+  function bindDraftPickerClicks(container) {
+    const { showToast } = global.FutsalUIKit;
+
+    container.querySelectorAll('[data-pick-player][data-pick-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pickPlayer;
+        const targetRole = btn.dataset.pickRole;
+        const sIdx = draftStarters.indexOf(id);
+        const bIdx = draftBench.indexOf(id);
+
+        if (targetRole === 'starter') {
+          if (sIdx >= 0) return;
+          if (draftStarters.length >= 5) {
+            showToast('Ya hay 5 titulares. Pasa uno a Banquillo o No convocado primero.');
+            return;
+          }
+          if (bIdx >= 0) draftBench.splice(bIdx, 1);
+
+          const player = global.FutsalState.getPlayerById(id);
+          const currentFirst = draftStarters[0] ? global.FutsalState.getPlayerById(draftStarters[0]) : null;
+          if (player && player.position === 'Portero' && (!currentFirst || currentFirst.position !== 'Portero')) {
+            draftStarters.unshift(id);
+          } else {
+            draftStarters.push(id);
+          }
+        } else if (targetRole === 'bench') {
+          if (bIdx >= 0) return;
+          if (sIdx >= 0) draftStarters.splice(sIdx, 1);
+          draftBench.push(id);
+        } else {
+          if (sIdx >= 0) draftStarters.splice(sIdx, 1);
+          if (bIdx >= 0) draftBench.splice(bIdx, 1);
+        }
+
+        normalizeDraftGoalkeeper();
+        refreshDraftPickerDom(container);
+      });
+    });
+
+    container.querySelectorAll('[data-pick-gk]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.pickGk;
+        const sIdx = draftStarters.indexOf(id);
+        if (sIdx > 0) {
+          draftStarters.splice(sIdx, 1);
+          draftStarters.unshift(id);
+          refreshDraftPickerDom(container);
+          const p = global.FutsalState.getPlayerById(id);
+          if (p) showToast(`🧤 #${p.number} ${p.name} fijado como portero inicial`);
+        }
+      });
+    });
+  }
+
+  function bindMatchesEvents(container, editingMatch, lockLineup) {
+    const { renderKitSVG, showToast } = global.FutsalUIKit;
+    const oppShirtInput = container.querySelector('#mt-opp-shirt');
+    const oppShortsInput = container.querySelector('#mt-opp-shorts');
+    const oppPreview = container.querySelector('#opp-kit-preview');
+    const oppVsName = container.querySelector('#opp-vs-name');
+
+    const titleInput = container.querySelector('#mt-title');
+    const dateInput = container.querySelector('#mt-date');
+    const oppInput = container.querySelector('#mt-opponent');
+    const oppShortInput = container.querySelector('#mt-opp-short');
+    const halfMinInput = container.querySelector('#mt-half-min');
+
+    function syncHalfPresetChips(val) {
+      container.querySelectorAll('[data-half-preset]').forEach((chip) => {
+        chip.classList.toggle('active', Number(chip.dataset.halfPreset) === Number(val));
+      });
+    }
+
+    function updateOppVsLabel() {
+      if (!oppVsName) return;
+      const full = oppInput ? oppInput.value.trim() : '';
+      const short = oppShortInput ? oppShortInput.value.trim() : '';
+      oppVsName.textContent = full || short || 'Equipo Rival';
+    }
+
+    if (titleInput) titleInput.addEventListener('change', () => { draftTitle = titleInput.value; });
+    if (dateInput) {
+      dateInput.addEventListener('input', () => { draftDate = dateInput.value; });
+      dateInput.addEventListener('click', () => {
+        if (typeof dateInput.showPicker === 'function') {
+          try {
+            dateInput.showPicker();
+          } catch (_) {}
+        }
+      });
+    }
+    if (oppInput) oppInput.addEventListener('input', () => { draftOpponent = oppInput.value; updateOppVsLabel(); });
+    if (oppShortInput) oppShortInput.addEventListener('input', () => { draftOpponentShort = oppShortInput.value; updateOppVsLabel(); });
+    if (halfMinInput) {
+      halfMinInput.addEventListener('input', () => {
+        draftHalfMinutes = Number(halfMinInput.value) || 25;
+        syncHalfPresetChips(halfMinInput.value);
+      });
+    }
+
+    container.querySelectorAll('[data-half-preset]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const mins = Number(chip.dataset.halfPreset) || 25;
+        draftHalfMinutes = mins;
+        if (halfMinInput) halfMinInput.value = String(mins);
+        syncHalfPresetChips(mins);
+      });
+    });
+
+    function updateOppPreview() {
+      draftOpponentShirt = oppShirtInput.value;
+      draftOpponentShorts = oppShortsInput.value;
+      if (oppPreview) {
+        oppPreview.innerHTML = renderKitSVG(draftOpponentShirt, draftOpponentShorts);
+      }
+    }
+
+    if (oppShirtInput) oppShirtInput.addEventListener('input', updateOppPreview);
+    if (oppShortsInput) oppShortsInput.addEventListener('input', updateOppPreview);
+
+    container.querySelectorAll('.color-palette .color-swatch').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.closest('.color-palette').dataset.oppTarget;
+        const hex = btn.dataset.color;
+        if (target === 'shirt') oppShirtInput.value = hex;
+        if (target === 'shorts') oppShortsInput.value = hex;
+        btn
+          .closest('.color-palette')
+          .querySelectorAll('.color-swatch')
+          .forEach((s) => s.classList.remove('active'));
+        btn.classList.add('active');
+        updateOppPreview();
+      });
+    });
+
+    const openNewBtn = container.querySelector('#btn-open-new-match');
+    if (openNewBtn) {
+      openNewBtn.addEventListener('click', () => {
+        resetDraftForm();
+        isFormOpen = true;
+        renderMatchesView();
+        container.scrollTop = 0;
+      });
+    }
+
+    const backBtn = container.querySelector('#btn-back-to-matches');
+    if (backBtn) {
+      backBtn.addEventListener('click', () => {
+        resetDraftForm();
+        isFormOpen = false;
+        renderMatchesView();
+        container.scrollTop = 0;
+      });
+    }
+
+    bindDraftPickerClicks(container);
+
+    const form = container.querySelector('#new-match-form');
+    if (form) {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!lockLineup && draftStarters.length !== 5) {
+          showToast('Selecciona exactamente 5 titulares');
+          return;
+        }
+        const title = titleInput.value.trim() || 'Partido';
+        const date = dateInput.value;
+        const opponentName = oppInput.value.trim() || 'Rival';
+        const opponentShortName = oppShortInput.value.trim();
+        const halfMinutes = Math.max(5, Math.min(60, Number(halfMinInput.value) || 25));
+
+        if (editingMatch) {
+          const updates = {
+            title,
+            date,
+            opponentName,
+            opponentShortName,
+            opponentColor: oppShirtInput.value,
+            opponentShortsColor: oppShortsInput.value
+          };
+          if (!lockLineup) {
+            updates.halfMinutes = halfMinutes;
+            updates.starters = draftStarters;
+            updates.bench = draftBench;
+          }
+          await global.FutsalState.updateMatchInfo(editingMatch.id, updates);
+          resetDraftForm();
+          isFormOpen = false;
+          showToast('Partido actualizado');
+          renderMatchesView();
+          container.scrollTop = 0;
+        } else {
+          await global.FutsalState.createMatch({
+            title,
+            date,
+            opponentName,
+            opponentShortName,
+            halfMinutes,
+            opponentColor: oppShirtInput.value,
+            opponentShortsColor: oppShortsInput.value,
+            starters: draftStarters,
+            bench: draftBench
+          });
+          resetDraftForm();
+          isFormOpen = false;
+          showToast('Partido guardado en la lista');
+          renderMatchesView();
+          container.scrollTop = 0;
+        }
+      });
+    }
+
+    container.querySelectorAll('[data-open-match]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.FutsalState.setActiveMatch(btn.dataset.openMatch);
+        global.FutsalState.setView('live');
+      });
+    });
+
+    container.querySelectorAll('[data-edit-match]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = global.FutsalState.state.matches.find((item) => item.id === btn.dataset.editMatch);
+        if (!m) return;
+        editingMatchId = m.id;
+        draftTitle = m.title || '';
+        draftDate = m.date || '';
+        draftOpponent = m.opponentName || '';
+        draftOpponentShort = m.opponentShortName || '';
+        draftHalfMinutes =
+          m.halfMinutes ||
+          Math.round(((m.liveState.clock && m.liveState.clock.durationMs) || global.FutsalTimer.HALF_DURATION_MS) / 60000);
+        draftOpponentShirt = m.opponentColor || '#DC2626';
+        draftOpponentShorts = m.opponentShortsColor || '#111827';
+        draftStarters = m.squad && m.squad.starters ? m.squad.starters.slice() : [];
+        draftBench = m.squad && m.squad.bench ? m.squad.bench.slice() : [];
+        isFormOpen = true;
+        renderMatchesView();
+        container.scrollTop = 0;
+      });
+    });
+
+    container.querySelectorAll('[data-stats-general]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.FutsalUIStats.openMatchStats(btn.dataset.statsGeneral, 'general', 'matches');
+      });
+    });
+
+    container.querySelectorAll('[data-stats-players]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.FutsalUIStats.openMatchStats(btn.dataset.statsPlayers, 'players', 'matches');
+      });
+    });
+
+    container.querySelectorAll('[data-match-timeline]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        global.FutsalUITimeline.openMatchTimeline(btn.dataset.matchTimeline, 'matches');
+      });
+    });
+
+    container.querySelectorAll('[data-download-match]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = global.FutsalState.state.matches.find((item) => item.id === btn.dataset.downloadMatch);
+        if (!m) return;
+        global.FutsalReport.openDownloadModal(m);
+      });
+    });
+
+    container.querySelectorAll('[data-del-match]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.delMatch;
+        const m = global.FutsalState.state.matches.find((item) => item.id === id);
+        if (!m) return;
+        const { escapeHtml, openModal, closeModal } = global.FutsalUIKit;
+        openModal(`
+          <h3 class="modal-title">¿Borrar partido?</h3>
+          <p class="modal-desc">
+            Vas a eliminar <strong>${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}</strong> (${escapeHtml(m.date)}).<br>
+            Se perderán todos los eventos y estadísticas de este encuentro.
+          </p>
+          <div class="modal-actions">
+            <button type="button" id="btn-del-match-cancel" class="btn">Cancelar</button>
+            <button type="button" id="btn-del-match-confirm" class="btn btn-danger">🗑️ Sí, borrar</button>
+          </div>
+        `);
+        const cancelEl = document.getElementById('btn-del-match-cancel');
+        const confirmEl = document.getElementById('btn-del-match-confirm');
+        if (cancelEl) cancelEl.addEventListener('click', closeModal);
+        if (confirmEl) {
+          confirmEl.addEventListener('click', async () => {
+            closeModal();
+            if (editingMatchId === id) resetDraftForm();
+            await global.FutsalState.deleteMatch(id);
+            showToast('Partido eliminado');
+            renderMatchesView();
+          });
+        }
+      });
+    });
+  }
+
+  global.FutsalUIMatches = {
+    renderMatchesView,
+    openListView
+  };
+})(window);
