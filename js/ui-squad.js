@@ -472,16 +472,19 @@
                     <tbody>
                       ${history
                         .map(({ match, stats: ms }) => {
+                          const isAway = global.FutsalState.isMatchAway(match);
+                          const leftScore = isAway ? match.liveState.opponentScore : match.liveState.teamScore;
+                          const rightScore = isAway ? match.liveState.teamScore : match.liveState.opponentScore;
                           const mPmClass = ms.plusMinus > 0 ? 'val-pos' : ms.plusMinus < 0 ? 'val-neg' : '';
                           const mPmText = ms.plusMinus > 0 ? `+${ms.plusMinus}` : String(ms.plusMinus);
                           return `
                             <tr>
                               <td class="col-h-match">
                                 <strong>${escapeHtml(match.title)} vs ${escapeHtml(match.opponentName)}</strong>
-                                <div class="history-match-date">${escapeHtml(match.date)}</div>
+                                <div class="history-match-date">${escapeHtml(match.date)} · ${isAway ? 'Visitante' : 'Local'}</div>
                               </td>
                               <td class="col-h-score tabular-num">
-                                <span class="history-score-pill">${match.liveState.teamScore} : ${match.liveState.opponentScore}</span>
+                                <span class="history-score-pill">${leftScore} : ${rightScore}</span>
                               </td>
                               <td class="num-cell" data-label="Min.">${global.FutsalTimer.formatElapsedClock(ms.totalMs)}</td>
                               <td class="num-cell" data-label="Goles"><strong>${ms.goals}</strong></td>

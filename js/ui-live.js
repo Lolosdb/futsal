@@ -471,9 +471,46 @@
     const pinnedPlayer = isFinished ? null : getValidPinnedPlayer(match);
 
     const phaseLabel = getPhaseLabel(match.status);
+    const isAway = global.FutsalState.isMatchAway(match);
 
-    const homeDisplay = global.FutsalUIKit.getTeamAcronym(settings.teamName, settings.teamShortName);
-    const awayDisplay = global.FutsalUIKit.getTeamAcronym(match.opponentName, match.opponentShortName);
+    const ourDisplay = global.FutsalUIKit.getTeamAcronym(settings.teamName, settings.teamShortName);
+    const oppDisplay = global.FutsalUIKit.getTeamAcronym(match.opponentName, match.opponentShortName);
+
+    const leftSide = isAway
+      ? {
+          fullName: match.opponentName,
+          display: oppDisplay,
+          shirt: match.opponentColor,
+          shorts: match.opponentShortsColor || '#111827',
+          score: live.opponentScore,
+          fouls: oppFouls
+        }
+      : {
+          fullName: settings.teamName,
+          display: ourDisplay,
+          shirt: settings.shirtColor,
+          shorts: settings.shortsColor,
+          score: live.teamScore,
+          fouls: ourFouls
+        };
+
+    const rightSide = isAway
+      ? {
+          fullName: settings.teamName,
+          display: ourDisplay,
+          shirt: settings.shirtColor,
+          shorts: settings.shortsColor,
+          score: live.teamScore,
+          fouls: ourFouls
+        }
+      : {
+          fullName: match.opponentName,
+          display: oppDisplay,
+          shirt: match.opponentColor,
+          shorts: match.opponentShortsColor || '#111827',
+          score: live.opponentScore,
+          fouls: oppFouls
+        };
 
     // Resumen estadístico rápido para la pantalla de Partido Finalizado
     let finishedSummaryHtml = '';
@@ -521,6 +558,17 @@
           ? '<span class="fin-result-pill loss">DERROTA</span>'
           : '<span class="fin-result-pill draw">🤝 EMPATE</span>';
 
+      const h1Left = isAway ? h1Ag : h1For;
+      const h1Right = isAway ? h1For : h1Ag;
+      const h2Left = isAway ? h2Ag : h2For;
+      const h2Right = isAway ? h2For : h2Ag;
+      const foulsLeftTotal = isAway ? oppFoulsTotal : ourFoulsTotal;
+      const foulsRightTotal = isAway ? ourFoulsTotal : oppFoulsTotal;
+      const foulsH1Left = isAway ? live.opponentFouls.half1 : live.teamFouls.half1;
+      const foulsH1Right = isAway ? live.teamFouls.half1 : live.opponentFouls.half1;
+      const foulsH2Left = isAway ? live.opponentFouls.half2 : live.teamFouls.half2;
+      const foulsH2Right = isAway ? live.teamFouls.half2 : live.opponentFouls.half2;
+
       finishedSummaryHtml = `
         <div class="live-col-finished">
           <div class="panel-box finished-summary-card">
@@ -531,17 +579,17 @@
 
             <div class="fin-scoreboard-hero">
               <div class="fin-team">
-                ${renderKitSVG(settings.shirtColor, settings.shortsColor)}
-                <span>${escapeHtml(settings.teamName)}</span>
+                ${renderKitSVG(leftSide.shirt, leftSide.shorts)}
+                <span>${escapeHtml(leftSide.fullName)}</span>
               </div>
-              <div class="fin-score-big">${live.teamScore} : ${live.opponentScore}</div>
+              <div class="fin-score-big">${leftSide.score} : ${rightSide.score}</div>
               <div class="fin-team">
-                ${renderKitSVG(match.opponentColor, match.opponentShortsColor || '#111827')}
-                <span>${escapeHtml(match.opponentName)}</span>
+                ${renderKitSVG(rightSide.shirt, rightSide.shorts)}
+                <span>${escapeHtml(rightSide.fullName)}</span>
               </div>
             </div>
             <div class="fin-meta-sub">
-              ${escapeHtml(match.title)} · ${escapeHtml(match.date)} · 1.ª P (${h1For}-${h1Ag}) · 2.ª P (${h2For}-${h2Ag})
+              ${escapeHtml(match.title)} (${isAway ? 'Visitante' : 'Local'}) · ${escapeHtml(match.date)} · 1.ª P (${h1Left}-${h1Right}) · 2.ª P (${h2Left}-${h2Right})
             </div>
 
             <div class="fin-kpi-grid">
@@ -557,8 +605,8 @@
               </div>
               <div class="fin-kpi">
                 <span>Faltas totales</span>
-                <strong>${ourFoulsTotal} - ${oppFoulsTotal}</strong>
-                <small>1.ª: ${live.teamFouls.half1}-${live.opponentFouls.half1} · 2.ª: ${live.teamFouls.half2}-${live.opponentFouls.half2}</small>
+                <strong>${foulsLeftTotal} - ${foulsRightTotal}</strong>
+                <small>1.ª: ${foulsH1Left}-${foulsH1Right} · 2.ª: ${foulsH2Left}-${foulsH2Right}</small>
               </div>
               <div class="fin-kpi">
                 <span>Goleadores</span>
@@ -619,37 +667,37 @@
             </div>
           </div>
 
-          <!-- CENTRO: Equipos + Marcador + Faltas integrados (estirado) -->
-          <div class="match-scoreboard" title="Marcador y faltas de la ${activeHalf}.ª parte">
+          <!-- CENTRO: Equipos (Local : Visitante) + Marcador + Faltas integrados -->
+          <div class="match-scoreboard" title="Marcador (${isAway ? 'Visitante' : 'Local'}) y faltas de la ${activeHalf}.ª parte">
             <div class="scoreboard-grid">
               <div class="team-side team-home">
-                <div class="kit-badge">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</div>
-                <div class="team-name-label" title="${escapeHtml(settings.teamName)}">${escapeHtml(homeDisplay)}</div>
+                <div class="kit-badge">${renderKitSVG(leftSide.shirt, leftSide.shorts)}</div>
+                <div class="team-name-label" title="${escapeHtml(leftSide.fullName)}">${escapeHtml(leftSide.display)}</div>
               </div>
 
               <div class="score-box" aria-label="Marcador">
-                <span>${live.teamScore}</span>
+                <span>${leftSide.score}</span>
                 <span class="score-sep">:</span>
-                <span>${live.opponentScore}</span>
+                <span>${rightSide.score}</span>
               </div>
 
               <div class="team-side team-away">
-                <div class="team-name-label" title="${escapeHtml(match.opponentName)}">${escapeHtml(awayDisplay)}</div>
-                <div class="kit-badge">${renderKitSVG(match.opponentColor, match.opponentShortsColor || '#111827')}</div>
+                <div class="team-name-label" title="${escapeHtml(rightSide.fullName)}">${escapeHtml(rightSide.display)}</div>
+                <div class="kit-badge">${renderKitSVG(rightSide.shirt, rightSide.shorts)}</div>
               </div>
 
               <div class="scoreboard-divider" aria-hidden="true"></div>
 
               <div class="foul-slot is-home">
-                ${buildFoulDotsHtml(ourFouls, 'home')}
-                <span class="foul-pill ${foulClass(ourFouls)}" title="Faltas ${escapeHtml(settings.teamName)} (${activeHalf}.ª parte)${ourFouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(ourFouls)}</span>
+                ${buildFoulDotsHtml(leftSide.fouls, 'home')}
+                <span class="foul-pill ${foulClass(leftSide.fouls)}" title="Faltas ${escapeHtml(leftSide.fullName)} (${activeHalf}.ª parte)${leftSide.fouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(leftSide.fouls)}</span>
               </div>
 
               <div class="foul-label-center" id="foul-center-slot">FALTAS</div>
 
               <div class="foul-slot is-away">
-                <span class="foul-pill ${foulClass(oppFouls)}" title="Faltas ${escapeHtml(match.opponentName)} (${activeHalf}.ª parte)${oppFouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(oppFouls)}</span>
-                ${buildFoulDotsHtml(oppFouls, 'away')}
+                <span class="foul-pill ${foulClass(rightSide.fouls)}" title="Faltas ${escapeHtml(rightSide.fullName)} (${activeHalf}.ª parte)${rightSide.fouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(rightSide.fouls)}</span>
+                ${buildFoulDotsHtml(rightSide.fouls, 'away')}
               </div>
             </div>
           </div>
@@ -955,15 +1003,20 @@
         if (phase === 'finished') {
           if (match.status === 'finished') return;
           const settings = global.FutsalState.state.settings;
+          const isAwayMatch = global.FutsalState.isMatchAway(match);
+          const finLeftName = isAwayMatch ? match.opponentName : settings.teamName;
+          const finRightName = isAwayMatch ? settings.teamName : match.opponentName;
+          const finLeftScore = isAwayMatch ? match.liveState.opponentScore : match.liveState.teamScore;
+          const finRightScore = isAwayMatch ? match.liveState.teamScore : match.liveState.opponentScore;
           openModal(`
             <h3 class="modal-title">¿Finalizar el partido?</h3>
             <div class="modal-match-summary">
               <div>
-                <div class="card-subtitle" style="margin-top:0;">${escapeHtml(match.title)}</div>
-                <div style="font-weight:900; font-size:1rem;">${escapeHtml(settings.teamName)} vs ${escapeHtml(match.opponentName)}</div>
+                <div class="card-subtitle" style="margin-top:0;">${escapeHtml(match.title)} · ${isAwayMatch ? 'Visitante' : 'Local'}</div>
+                <div style="font-weight:900; font-size:1rem;">${escapeHtml(finLeftName)} vs ${escapeHtml(finRightName)}</div>
               </div>
               <div class="modal-score-pill">
-                ${match.liveState.teamScore} : ${match.liveState.opponentScore}
+                ${finLeftScore} : ${finRightScore}
               </div>
             </div>
             <p class="modal-desc">

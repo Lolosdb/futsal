@@ -564,34 +564,61 @@
     pdf.rect(pdf.W - M - 110, 18, 110, 26, resRgb);
     pdf.text(resultText, pdf.W - M - 55, 35, 11, true, WHITE, 'center');
 
-    // Bloque marcador hero
+    // Bloque marcador hero (Local izquierda, Visitante derecha)
+    const isAway = global.FutsalState && typeof global.FutsalState.isMatchAway === 'function'
+      ? global.FutsalState.isMatchAway(match)
+      : match.venue === 'away';
+    const pdfLeft = isAway
+      ? {
+          name: match.opponentName || 'Rival',
+          shirt: match.opponentColor,
+          shorts: match.opponentShortsColor || '#111827',
+          score: team.goalsAgainst,
+          foulsTxt: `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2}) · TM usados: ${timeouts.oppUsed}/2`,
+          h1: team.goalsAgainstH1,
+          h2: team.goalsAgainstH2
+        }
+      : {
+          name: settings.teamName || 'Nuestro Equipo',
+          shirt: settings.shirtColor,
+          shorts: settings.shortsColor,
+          score: team.goalsFor,
+          foulsTxt: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2}) · TM usados: ${timeouts.teamUsed}/2`,
+          h1: team.goalsForH1,
+          h2: team.goalsForH2
+        };
+    const pdfRight = isAway
+      ? {
+          name: settings.teamName || 'Nuestro Equipo',
+          shirt: settings.shirtColor,
+          shorts: settings.shortsColor,
+          score: team.goalsFor,
+          foulsTxt: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2}) · TM usados: ${timeouts.teamUsed}/2`,
+          h1: team.goalsForH1,
+          h2: team.goalsForH2
+        }
+      : {
+          name: match.opponentName || 'Rival',
+          shirt: match.opponentColor,
+          shorts: match.opponentShortsColor || '#111827',
+          score: team.goalsAgainst,
+          foulsTxt: `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2}) · TM usados: ${timeouts.oppUsed}/2`,
+          h1: team.goalsAgainstH1,
+          h2: team.goalsAgainstH2
+        };
+
     const heroY = 74;
     pdf.rect(M, heroY, CW, 56, ZEBRA, BORDER, 0.8);
-    pdf.drawKit(M + 34, heroY + 16, settings.shirtColor, settings.shortsColor);
-    pdf.text(settings.teamName || 'Nuestro Equipo', M + 62, heroY + 28, 13, true, DARK, 'left', 220);
-    pdf.text(
-      `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2}) · TM usados: ${timeouts.teamUsed}/2`,
-      M + 62,
-      heroY + 44,
-      8.5,
-      false,
-      MUTED
-    );
+    pdf.drawKit(M + 34, heroY + 16, pdfLeft.shirt, pdfLeft.shorts);
+    pdf.text(`${pdfLeft.name} (L)`, M + 62, heroY + 28, 13, true, DARK, 'left', 220);
+    pdf.text(pdfLeft.foulsTxt, M + 62, heroY + 44, 8.5, false, MUTED);
 
     pdf.rect(pdf.W / 2 - 46, heroY + 10, 92, 36, DARK);
-    pdf.text(`${team.goalsFor} : ${team.goalsAgainst}`, pdf.W / 2, heroY + 34, 20, true, WHITE, 'center');
+    pdf.text(`${pdfLeft.score} : ${pdfRight.score}`, pdf.W / 2, heroY + 34, 20, true, WHITE, 'center');
 
-    pdf.drawKit(pdf.W - M - 34, heroY + 16, match.opponentColor, match.opponentShortsColor || '#111827');
-    pdf.text(match.opponentName || 'Rival', pdf.W - M - 62, heroY + 28, 13, true, DARK, 'right', 220);
-    pdf.text(
-      `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2}) · TM usados: ${timeouts.oppUsed}/2`,
-      pdf.W - M - 62,
-      heroY + 44,
-      8.5,
-      false,
-      MUTED,
-      'right'
-    );
+    pdf.drawKit(pdf.W - M - 34, heroY + 16, pdfRight.shirt, pdfRight.shorts);
+    pdf.text(`${pdfRight.name} (V)`, pdf.W - M - 62, heroY + 28, 13, true, DARK, 'right', 220);
+    pdf.text(pdfRight.foulsTxt, pdf.W - M - 62, heroY + 44, 8.5, false, MUTED, 'right');
 
     // 4 Tarjetas KPI
     const kpiY = 138;
@@ -604,7 +631,7 @@
     const kpis = [
       {
         title: 'PARCIALES Y CÓRNERS',
-        big: `1.ª ${team.goalsForH1}-${team.goalsAgainstH1} · 2.ª ${team.goalsForH2}-${team.goalsAgainstH2}`,
+        big: `1.ª ${pdfLeft.h1}-${pdfRight.h1} · 2.ª ${pdfLeft.h2}-${pdfRight.h2}`,
         sub: `Córners: ${team.cornersFor} favor / ${team.cornersAgainst} contra`
       },
       {
@@ -828,6 +855,7 @@
     if (timeline.length === 0) {
       pdf.rect(M, y, CW, 24, WHITE, BORDER, 0.5);
       pdf.text('No hay eventos registrados en el acta de este partido.', M + 8, y + 15, 8.5, false, MUTED);
+      y += 24;
     } else {
       timeline.forEach((ev, idx) => {
         if (y + 18 > pdf.H - 34) {
@@ -849,6 +877,47 @@
         pdf.text(ev.detail, cx + 6, y + 11, 8, false, DARK, 'left', evCols[3].w - 10);
         y += 16;
       });
+    }
+
+    // Notas del partido (si existen)
+    const matchNotesText = String(match.notes || '').trim();
+    if (matchNotesText) {
+      const noteLines = [];
+      matchNotesText.split(/\r?\n/).forEach((paragraph) => {
+        const words = paragraph.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) {
+          noteLines.push('');
+          return;
+        }
+        let line = '';
+        words.forEach((w) => {
+          const cand = line ? `${line} ${w}` : w;
+          if (cand.length > 102 && line) {
+            noteLines.push(line);
+            line = w;
+          } else {
+            line = cand;
+          }
+        });
+        if (line) noteLines.push(line);
+      });
+      const boxH = 26 + noteLines.length * 12;
+      if (y + 16 + boxH > pdf.H - 34) {
+        pdf.newPage();
+        y = 34;
+      } else {
+        y += 14;
+      }
+      pdf.rect(M, y, CW, 18, DARK);
+      pdf.text('NOTAS DEL PARTIDO', M + 8, y + 12, 8.5, true, WHITE);
+      y += 18;
+      pdf.rect(M, y, CW, Math.max(24, noteLines.length * 12 + 10), ZEBRA, BORDER, 0.5);
+      noteLines.forEach((ln, idx) => {
+        if (ln) {
+          pdf.text(ln, M + 8, y + 13 + idx * 12, 8.5, false, DARK, 'left', CW - 16);
+        }
+      });
+      y += Math.max(24, noteLines.length * 12 + 10);
     }
 
     // Numeración de pie de página en todas las páginas
@@ -1029,14 +1098,19 @@
     const dribPct = pctNum(team.dribbleOk, team.dribbleOk + team.dribbleFail);
 
     // Hoja 1: Resumen
+    const isAwayXls = match.venue === 'away';
+    const scoreStrXls = isAwayXls
+      ? `${team.goalsAgainst} - ${team.goalsFor} (${resultText})`
+      : `${team.goalsFor} - ${team.goalsAgainst} (${resultText})`;
     const resumenRows = [
       [{ v: 'FUTSAL LIVE — RESUMEN DEL PARTIDO', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }],
       [{ v: 'Competición / Jornada', s: 3 }, { v: match.title, s: 0 }, { v: '', s: 0 }],
       [{ v: 'Fecha', s: 3 }, { v: match.date, s: 0 }, { v: '', s: 0 }],
+      [{ v: 'Condición', s: 3 }, { v: isAwayXls ? 'Visitante' : 'Local', s: 0 }, { v: '', s: 0 }],
       [{ v: 'Duración por parte (min)', s: 3 }, { v: durationMin, s: 5 }, { v: '', s: 0 }],
       [{ v: 'Nuestro Equipo', s: 3 }, { v: settings.teamName, s: 0 }, { v: '', s: 0 }],
       [{ v: 'Equipo Rival', s: 3 }, { v: match.opponentName, s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Resultado', s: 3 }, { v: `${team.goalsFor} - ${team.goalsAgainst} (${resultText})`, s: 4 }, { v: '', s: 0 }],
+      [{ v: 'Resultado (Local - Visitante)', s: 3 }, { v: scoreStrXls, s: 4 }, { v: '', s: 0 }],
       [{ v: '', s: 0 }],
       [{ v: 'INDICADOR', s: 2 }, { v: settings.teamName, s: 2 }, { v: match.opponentName, s: 2 }],
       [{ v: 'Goles totales', s: 0 }, { v: team.goalsFor, s: 5 }, { v: team.goalsAgainst, s: 5 }],
@@ -1061,6 +1135,13 @@
       [{ v: 'Tarjetas Amarillas / Rojas', s: 0 }, { v: `${team.yellow} / ${team.red}`, s: 5 }, { v: '', s: 0 }],
       [{ v: 'Goleadores', s: 3 }, { v: goalScorers.length ? goalScorers.join(' | ') : 'Sin goles', s: 0 }, { v: '', s: 0 }]
     ];
+    if (String(match.notes || '').trim()) {
+      resumenRows.push([
+        { v: 'Notas del partido', s: 3 },
+        { v: String(match.notes || '').trim(), s: 0 },
+        { v: '', s: 0 }
+      ]);
+    }
 
     // Hoja 2: Jugadores
     const playerHeaders = [
@@ -1268,10 +1349,15 @@
       (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings && global.FutsalState.state.settings.teamName) ||
       'Nuestro Equipo';
 
+    const isAwayModal = match.venue === 'away';
+    const modalMatchLine = isAwayModal
+      ? `${escapeHtml(match.opponentName)} ${match.liveState.opponentScore} : ${match.liveState.teamScore} ${escapeHtml(teamName)}`
+      : `${escapeHtml(teamName)} ${match.liveState.teamScore} : ${match.liveState.opponentScore} ${escapeHtml(match.opponentName)}`;
+
     openModal(`
       <h3 class="modal-title">Descargar informe del partido</h3>
       <p class="modal-desc">
-        <strong>${escapeHtml(match.title)}</strong> · ${escapeHtml(teamName)} ${match.liveState.teamScore} : ${match.liveState.opponentScore} ${escapeHtml(match.opponentName)}
+        <strong>${escapeHtml(match.title)}</strong> (${isAwayModal ? 'Visitante' : 'Local'}) · ${modalMatchLine}
       </p>
       <div class="modal-stack-actions">
         <button type="button" class="btn btn-danger quick-pick-btn" id="btn-dl-pdf">
@@ -1581,13 +1667,14 @@
     });
 
     // Hoja 3: Partidos
-    const matchHeaders = ['Jornada', 'Fecha', 'Rival', 'Estado', 'Goles Favor', 'Goles Contra'].map((h) => ({ v: h, s: 2 }));
+    const matchHeaders = ['Jornada', 'Fecha', 'Condición', 'Rival', 'Estado', 'Goles Favor', 'Goles Contra'].map((h) => ({ v: h, s: 2 }));
     const matchRowsXml = [matchHeaders];
     (matches || []).forEach((m) => {
       const live = m.liveState || {};
       matchRowsXml.push([
         { v: m.title, s: 0 },
         { v: m.date, s: 5 },
+        { v: m.venue === 'away' ? 'Visitante' : 'Local', s: 5 },
         { v: m.opponentName, s: 0 },
         { v: m.status === 'finished' ? 'Finalizado' : m.status === 'pre' ? 'Pendiente' : 'En curso', s: 5 },
         { v: live.teamScore || 0, s: 5 },
@@ -1671,7 +1758,7 @@
       playerRowsXml,
       [8, 20, 14, 7, 9, 10, 8, 8, 8, 10, 11, 9, 10, 12, 11, 9, 9, 10, 10, 9, 9, 9, 7, 7, 9, 9]
     );
-    const sheet3 = buildWorksheetXml(matchRowsXml, [16, 14, 24, 14, 14, 14]);
+    const sheet3 = buildWorksheetXml(matchRowsXml, [16, 14, 13, 24, 14, 14, 14]);
 
     const xlsxBytes = buildZipStore([
       { name: '[Content_Types].xml', content: contentTypesXml },

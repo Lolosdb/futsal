@@ -382,8 +382,8 @@ body {
   gap: 12px;
 }
 
-/* Adaptación para Smartphone Android en horizontal (pantalla baja <= 540px) */
-@media (max-height: 540px) {
+/* Adaptación para Smartphone Android/iOS en horizontal (pantalla baja <= 540px) */
+@media (max-height: 540px) and (orientation: landscape) {
   .top-nav {
     min-height: 40px;
     padding: 4px 10px;
@@ -408,32 +408,45 @@ body {
   }
 
   #view-live.active {
-    padding: 6px;
-    gap: 6px;
-    overflow-y: auto;
+    padding: 4px 6px;
+    gap: 5px;
+    overflow: hidden;
   }
 
   .live-header {
     padding: 0;
-    gap: 5px;
+    gap: 4px;
   }
 
   .live-grid {
-    flex: 0 0 auto;
-    gap: 6px;
-    min-height: auto;
-    align-items: start;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(230px, 1.04fr) minmax(106px, 0.44fr) minmax(280px, 1.52fr);
+    gap: 5px 6px;
+    align-items: stretch;
   }
 
   .live-col-players,
   .live-col-actions,
   .live-col-global {
-    height: auto;
+    min-height: 0;
+    height: 100%;
+    gap: 5px;
   }
 
   .live-col-actions {
-    grid-template-rows: auto auto;
-    min-height: 270px;
+    grid-template-rows: 1.42fr 1fr;
+  }
+}
+
+@media (max-height: 335px) and (orientation: landscape) {
+  #view-live.active {
+    overflow-y: auto;
+  }
+
+  .live-grid {
+    flex: 0 0 auto;
+    min-height: 290px;
   }
 }
 

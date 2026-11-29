@@ -499,6 +499,59 @@
     // Banner de balance (Temporada o Partido concreto)
     let balanceBannerHtml = '';
     if (scopeMode === 'season') {
+      const extractJ = (t) => {
+        const mNum = String(t || '').match(/\d+/);
+        return mNum ? parseInt(mNum[0], 10) : Number.MAX_SAFE_INTEGER;
+      };
+      const playedMatchesOrdered = matches
+        .filter((m) => {
+          const evs = global.FutsalState.getMatchEvents(m.id);
+          const live = m.liveState || {};
+          const ids = new Set(
+            Object.keys(live.playerTimes || {})
+              .concat(live.onCourtIds || [])
+              .concat(live.benchIds || [])
+          );
+          let hasTime = false;
+          ids.forEach((id) => {
+            if (global.FutsalState.getPlayerLiveTime(m, id).totalMs > 0) hasTime = true;
+          });
+          return m.status !== 'pre' || evs.length > 0 || hasTime;
+        })
+        .sort((a, b) => {
+          const ja = extractJ(a.title);
+          const jb = extractJ(b.title);
+          if (ja !== jb) return ja - jb;
+          const da = String(a.date || '');
+          const db = String(b.date || '');
+          if (da !== db) return da.localeCompare(db);
+          return (a.createdAt || 0) - (b.createdAt || 0);
+        });
+
+      const lastFive = playedMatchesOrdered.slice(-5);
+      const streakHtml =
+        lastFive.length > 0
+          ? `<span aria-hidden="true">·</span>
+             <span class="season-streak-wrap">
+               <span class="season-streak-label">Racha</span>
+               <span class="season-streak-pills" aria-label="Racha de los últimos ${lastFive.length} partidos">
+                 ${lastFive
+                   .map((m, idx) => {
+                     const gf = (m.liveState && m.liveState.teamScore) || 0;
+                     const ga = (m.liveState && m.liveState.opponentScore) || 0;
+                     const isAway = global.FutsalState.isMatchAway(m);
+                     const scoreTxt = isAway ? `${ga}-${gf}` : `${gf}-${ga}`;
+                     const letter = gf > ga ? 'V' : gf < ga ? 'D' : 'E';
+                     const cls = gf > ga ? 'is-win' : gf < ga ? 'is-loss' : 'is-draw';
+                     const latestCls = idx === lastFive.length - 1 ? ' is-latest' : '';
+                     const tip = `${m.title} (${isAway ? 'Visitante' : 'Local'}) vs ${m.opponentName}: ${scoreTxt}`;
+                     return `<button type="button" class="streak-pill ${cls}${latestCls}" data-streak-match="${m.id}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}">${letter}</button>`;
+                   })
+                   .join('')}
+               </span>
+             </span>`
+          : '';
+
       balanceBannerHtml = `
         <div class="card stats-balance-banner">
           <div class="stats-balance-team">
@@ -508,7 +561,10 @@
             <div>
               <div class="stats-banner-kicker">Resumen de temporada</div>
               <div class="stats-banner-title">${escapeHtml(settings.teamName)}</div>
-              <div class="stats-banner-sub">${team.matches} ${team.matches === 1 ? 'partido disputado' : 'partidos disputados'} · 1.ª P (${team.goalsForH1}-${team.goalsAgainstH1}) · 2.ª P (${team.goalsForH2}-${team.goalsAgainstH2})</div>
+              <div class="stats-banner-sub">
+                <span>${team.matches} ${team.matches === 1 ? 'partido disputado' : 'partidos disputados'}</span>
+                ${streakHtml}
+              </div>
             </div>
           </div>
 
@@ -524,14 +580,22 @@
                 <strong>${team.goalsFor} : ${team.goalsAgainst}</strong>
                 <span class="goal-diff-pill ${goalDiff > 0 ? 'is-pos' : goalDiff < 0 ? 'is-neg' : ''}">${goalDiff > 0 ? '+' + goalDiff : goalDiff}</span>
               </div>
+              <span class="stats-goals-splits">1.ª P (${team.goalsForH1}-${team.goalsAgainstH1}) · 2.ª P (${team.goalsForH2}-${team.goalsAgainstH2})</span>
             </div>
           </div>
         </div>
       `;
     } else if (matchForScope) {
       const m = matchForScope;
+      const isAway = global.FutsalState.isMatchAway(m);
       const gf = m.liveState.teamScore || 0;
       const ga = m.liveState.opponentScore || 0;
+      const leftTeam = isAway
+        ? { name: m.opponentName, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, h1: team.goalsAgainstH1, h2: team.goalsAgainstH2 }
+        : { name: settings.teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, h1: team.goalsForH1, h2: team.goalsForH2 };
+      const rightTeam = isAway
+        ? { name: settings.teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, h1: team.goalsForH1, h2: team.goalsForH2 }
+        : { name: m.opponentName, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, h1: team.goalsAgainstH1, h2: team.goalsAgainstH2 };
       const resText =
         m.status === 'pre'
           ? 'PENDIENTE'
@@ -547,20 +611,20 @@
         <div class="card stats-balance-banner is-match-mode">
           <div class="stats-matchup-strip">
             <div class="stats-matchup-side">
-              <span class="squad-hero-kit">${renderKitSVG(settings.shirtColor, settings.shortsColor, 'kit-svg-lg')}</span>
-              <span class="stats-matchup-name">${escapeHtml(settings.teamName)}</span>
+              <span class="squad-hero-kit">${renderKitSVG(leftTeam.shirt, leftTeam.shorts, 'kit-svg-lg')}</span>
+              <span class="stats-matchup-name">${escapeHtml(leftTeam.name)}</span>
             </div>
             <div class="stats-matchup-center">
-              <div class="stats-matchup-meta">${escapeHtml(m.title)} · ${escapeHtml(m.date)}</div>
-              <div class="stats-matchup-score">${gf} : ${ga}</div>
+              <div class="stats-matchup-meta">${escapeHtml(m.title)} (${isAway ? 'Visitante' : 'Local'}) · ${escapeHtml(m.date)}</div>
+              <div class="stats-matchup-score">${leftTeam.score} : ${rightTeam.score}</div>
               <div class="stats-matchup-splits">
                 <span class="record-pill ${resCls}">${resText}</span>
-                <span>1.ª P (${team.goalsForH1}-${team.goalsAgainstH1}) · 2.ª P (${team.goalsForH2}-${team.goalsAgainstH2})</span>
+                <span>1.ª P (${leftTeam.h1}-${rightTeam.h1}) · 2.ª P (${leftTeam.h2}-${rightTeam.h2})</span>
               </div>
             </div>
             <div class="stats-matchup-side is-away">
-              <span class="stats-matchup-name">${escapeHtml(m.opponentName)}</span>
-              <span class="squad-hero-kit">${renderKitSVG(m.opponentColor, m.opponentShortsColor || '#111827', 'kit-svg-lg')}</span>
+              <span class="stats-matchup-name">${escapeHtml(rightTeam.name)}</span>
+              <span class="squad-hero-kit">${renderKitSVG(rightTeam.shirt, rightTeam.shorts, 'kit-svg-lg')}</span>
             </div>
           </div>
         </div>
@@ -589,7 +653,7 @@
                   scopeMode === 'season'
                     ? `Acumulado global de la temporada (${matches.length} ${matches.length === 1 ? 'partido' : 'partidos'})`
                     : matchForScope
-                    ? `${escapeHtml(matchForScope.title)} · vs ${escapeHtml(matchForScope.opponentName)}`
+                    ? `${escapeHtml(matchForScope.title)} (${global.FutsalState.isMatchAway(matchForScope) ? 'Visitante' : 'Local'}) · vs ${escapeHtml(matchForScope.opponentName)}`
                     : 'Sin partidos registrados'
                 }
               </div>
@@ -608,7 +672,7 @@
                     ${matches
                       .map(
                         (m) =>
-                          `<option value="${m.id}" ${matchForScope && m.id === matchForScope.id ? 'selected' : ''}>${escapeHtml(m.title)} vs ${escapeHtml(m.opponentName)}</option>`
+                          `<option value="${m.id}" ${matchForScope && m.id === matchForScope.id ? 'selected' : ''}>${escapeHtml(m.title)} · ${global.FutsalState.isMatchAway(m) ? 'Visitante' : 'Local'} vs ${escapeHtml(m.opponentName)}</option>`
                       )
                       .join('')}
                   </select>`
@@ -847,6 +911,16 @@
         if (plId && global.FutsalUISquad && typeof global.FutsalUISquad.openPlayerProfile === 'function') {
           global.FutsalUISquad.openPlayerProfile(plId);
         }
+      });
+    });
+
+    container.querySelectorAll('[data-streak-match]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mId = btn.dataset.streakMatch;
+        if (!mId) return;
+        scopeMode = 'match';
+        selectedMatchId = mId;
+        renderStatsView();
       });
     });
 

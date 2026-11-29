@@ -497,6 +497,10 @@
     return list;
   }
 
+  function isMatchAway(match) {
+    return Boolean(match && match.venue === 'away');
+  }
+
   async function createMatch(data) {
     const halfMinutes = Number(data.halfMinutes) > 0 ? Number(data.halfMinutes) : (Number(state.settings.defaultHalfMinutes) || 25);
     const orderedStarters = orderStartersWithGoalkeeperFirst(data.starters);
@@ -504,10 +508,12 @@
       id: uid('mt'),
       title: data.title.trim() || 'Partido',
       date: data.date || new Date().toISOString().slice(0, 10),
+      venue: data.venue === 'away' ? 'away' : 'home',
       opponentName: data.opponentName.trim() || 'Rival',
       opponentShortName: (data.opponentShortName || '').trim(),
       opponentColor: data.opponentColor || '#DC2626',
       opponentShortsColor: data.opponentShortsColor || '#111827',
+      notes: String(data.notes || '').trim(),
       halfMinutes,
       status: 'pre',
       squad: {
@@ -1427,6 +1433,7 @@
     hasPlayerHistory,
     createMatch,
     updateMatchInfo,
+    isMatchAway,
     deleteMatch,
     setActiveMatch,
     getUndoCount,

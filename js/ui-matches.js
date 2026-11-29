@@ -6,8 +6,10 @@
   let editingMatchId = null;
   let draftTitle = '';
   let draftDate = '';
+  let draftVenue = 'home';
   let draftOpponent = '';
   let draftOpponentShort = '';
+  let draftNotes = '';
   let draftHalfMinutes = null;
   let draftStarters = [];
   let draftBench = [];
@@ -23,8 +25,10 @@
     editingMatchId = null;
     draftTitle = '';
     draftDate = '';
+    draftVenue = 'home';
     draftOpponent = '';
     draftOpponentShort = '';
+    draftNotes = '';
     draftHalfMinutes = null;
     draftStarters = [];
     draftBench = [];
@@ -173,10 +177,17 @@
     return `<div class="squad-helper-note is-warn">Selecciona ${diff} titular${diff === 1 ? '' : 'es'} más para completar el quinteto inicial (5/5).</div>`;
   }
 
-  function formatTeamStripLabel(fullName, shortName) {
-    const full = String(fullName || '').trim();
-    if (full && full.length <= 12) return full;
-    return global.FutsalUIKit.getTeamAcronym(fullName, shortName);
+  function formatShortDate(isoDate) {
+    const raw = String(isoDate || '').trim();
+    const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (parts) {
+      return `${parts[3]}/${parts[2]}/${parts[1].slice(2)}`;
+    }
+    return raw;
+  }
+
+  function formatTeamStripLabel(fullName) {
+    return String(fullName || '').trim() || 'Equipo';
   }
 
   function statusBadge(status) {
@@ -289,32 +300,66 @@
                     .map((m) => {
                       const isFinished = m.status === 'finished';
                       const isActive = m.id === activeMatchId && !isFinished;
-                      const homeLabel = formatTeamStripLabel(settings.teamName, settings.teamShortName);
-                      const awayLabel = formatTeamStripLabel(m.opponentName, m.opponentShortName);
+                      const isAway = global.FutsalState.isMatchAway(m);
+                      const ourLabel = formatTeamStripLabel(settings.teamName);
+                      const oppLabel = formatTeamStripLabel(m.opponentName);
+                      const leftTeam = isAway
+                        ? { name: m.opponentName, label: oppLabel, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: m.liveState.opponentScore }
+                        : { name: settings.teamName, label: ourLabel, shirt: settings.shirtColor, shorts: settings.shortsColor, score: m.liveState.teamScore };
+                      const rightTeam = isAway
+                        ? { name: settings.teamName, label: ourLabel, shirt: settings.shirtColor, shorts: settings.shortsColor, score: m.liveState.teamScore }
+                        : { name: m.opponentName, label: oppLabel, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: m.liveState.opponentScore };
                       const scoreContent =
                         m.status === 'pre'
                           ? '<div class="saved-match-score is-vs">VS</div>'
-                          : `<div class="saved-match-score">${m.liveState.teamScore} : ${m.liveState.opponentScore}</div>`;
-                      const statusText = isFinished
-                        ? ''
-                        : ` · <span class="pending-inline-tag">${m.status === 'pre' ? 'Pendiente' : statusBadge(m.status)}</span>`;
+                          : `<div class="saved-match-score">${leftTeam.score} : ${rightTeam.score}</div>`;
+                      const venueTag = `<span class="venue-pill ${isAway ? 'is-away' : 'is-home'}">${isAway ? 'Visitante' : 'Local'}</span>`;
+                      let resultTag = '';
+                      if (isFinished) {
+                        const gf = m.liveState.teamScore || 0;
+                        const ga = m.liveState.opponentScore || 0;
+                        const resCls = gf > ga ? 'is-win' : gf < ga ? 'is-loss' : 'is-draw';
+                        const resLbl = gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
+                        resultTag = `<span class="match-result-pill ${resCls}">${resLbl}</span>`;
+                      }
+                      const statusLabel = isFinished
+                        ? 'Finalizado'
+                        : m.status === 'pre'
+                        ? 'Pendiente'
+                        : statusBadge(m.status);
+                      const statusClass = isFinished ? 'is-finished' : m.status === 'pre' ? 'is-pending' : 'is-live';
+                      const noteText = String(m.notes || '').trim();
 
                       return `
                         <div class="saved-match-card ${isActive ? 'is-active' : ''}">
                           <div class="saved-match-header-compact">
-                            <div class="saved-match-title-line" title="${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}">
-                              ${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}
+                            <div class="saved-match-title-line">
+                              <div class="saved-match-title-left">
+                                <span class="saved-match-jornada">${escapeHtml(m.title)}</span>
+                                <span class="saved-match-sep" aria-hidden="true">·</span>
+                                ${venueTag}
+                              </div>
+                              ${resultTag}
                             </div>
-                            <div class="saved-match-meta">${escapeHtml(m.date)} · ${m.halfMinutes || 25} min/parte${statusText}</div>
+                            <div class="saved-match-meta">
+                              <span>${escapeHtml(formatShortDate(m.date))}</span>
+                              <span aria-hidden="true">·</span>
+                              <span class="match-status-text ${statusClass}">${statusLabel}</span>
+                            </div>
                           </div>
 
                           <div class="saved-match-score-strip">
-                            <span class="strip-team-name is-home" title="${escapeHtml(settings.teamName)}">${escapeHtml(homeLabel)}</span>
-                            ${renderKitSVG(settings.shirtColor, settings.shortsColor)}
+                            <span class="strip-team-name is-home" title="${escapeHtml(leftTeam.name)}">${escapeHtml(leftTeam.label)}</span>
+                            ${renderKitSVG(leftTeam.shirt, leftTeam.shorts)}
                             ${scoreContent}
-                            ${renderKitSVG(m.opponentColor, m.opponentShortsColor || '#111827')}
-                            <span class="strip-team-name is-away" title="${escapeHtml(m.opponentName)}">${escapeHtml(awayLabel)}</span>
+                            ${renderKitSVG(rightTeam.shirt, rightTeam.shorts)}
+                            <span class="strip-team-name is-away" title="${escapeHtml(rightTeam.name)}">${escapeHtml(rightTeam.label)}</span>
                           </div>
+
+                          <button type="button" class="match-notes-bar ${noteText ? 'has-notes' : ''}" data-match-notes="${m.id}" title="${noteText ? escapeHtml(noteText) : 'Añadir nota del partido'}">
+                            <span class="match-notes-icon" aria-hidden="true">📝</span>
+                            <span class="match-notes-text">${noteText ? escapeHtml(noteText) : 'Añadir nota...'}</span>
+                          </button>
 
                           ${
                             isFinished
@@ -330,8 +375,8 @@
                                   </div>
                                 </div>`
                               : `<div class="saved-match-actions is-pending">
-                                  <button type="button" class="btn btn-sm btn-primary" data-open-match="${m.id}">▶ En Vivo</button>
-                                  <button type="button" class="btn btn-sm btn-icon-action" data-edit-match="${m.id}" title="Editar partido" aria-label="Editar partido">✏️</button>
+                                  <button type="button" class="btn btn-sm btn-primary btn-live-go" data-open-match="${m.id}">▶ En Vivo</button>
+                                  <button type="button" class="btn btn-sm btn-edit-match" data-edit-match="${m.id}">✏️ Editar</button>
                                   <button type="button" class="btn btn-sm btn-danger btn-icon-del" data-del-match="${m.id}" title="Borrar partido" aria-label="Borrar partido">🗑️</button>
                                 </div>`
                           }
@@ -402,22 +447,57 @@
                     <label for="mt-opp-short">Siglas</label>
                     <input id="mt-opp-short" type="text" maxlength="8" placeholder="MdF" value="${escapeHtml(oppShortVal)}" />
                   </div>
+                  <div class="field field-venue">
+                    <label>Condición</label>
+                    <div class="venue-toggle-group" role="group" aria-label="Condición del partido">
+                      <button type="button" class="venue-chip ${draftVenue !== 'away' ? 'active' : ''}" data-venue-choice="home">🏠 Local</button>
+                      <button type="button" class="venue-chip ${draftVenue === 'away' ? 'active' : ''}" data-venue-choice="away">🚌 Visitante</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="field field-match-notes">
+                  <label for="mt-notes">Notas del partido (opcional)</label>
+                  <textarea id="mt-notes" rows="2" maxlength="800" placeholder="Ej. Cuidado con el 10, siempre sale a su derecha · Conclusiones tras el partido...">${escapeHtml(draftNotes)}</textarea>
                 </div>
               </div>
 
               <!-- Bloque 2: Cara a Cara y Equipación Rival -->
               <div class="match-section-block">
                 <div class="match-section-label">2. Cara a cara y equipación rival</div>
-                <div class="vs-kit-banner">
-                  <div class="vs-side">
-                    <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
-                    <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
-                  </div>
-                  <span class="vs-badge">VS</span>
-                  <div class="vs-side is-away">
-                    <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
-                    <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
-                  </div>
+                <div class="vs-kit-banner" id="vs-kit-banner">
+                  ${
+                    draftVenue === 'away'
+                      ? `<div class="vs-side">
+                          <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
+                          <div class="vs-team-meta">
+                            <span class="vs-role-tag">LOCAL</span>
+                            <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
+                          </div>
+                        </div>
+                        <span class="vs-badge">VS</span>
+                        <div class="vs-side is-away">
+                          <div class="vs-team-meta is-right">
+                            <span class="vs-role-tag">VISITANTE</span>
+                            <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
+                          </div>
+                          <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
+                        </div>`
+                      : `<div class="vs-side">
+                          <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
+                          <div class="vs-team-meta">
+                            <span class="vs-role-tag">LOCAL</span>
+                            <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
+                          </div>
+                        </div>
+                        <span class="vs-badge">VS</span>
+                        <div class="vs-side is-away">
+                          <div class="vs-team-meta is-right">
+                            <span class="vs-role-tag">VISITANTE</span>
+                            <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
+                          </div>
+                          <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
+                        </div>`
+                  }
                 </div>
 
                 <div class="kit-pickers-row">
@@ -578,6 +658,7 @@
     const oppInput = container.querySelector('#mt-opponent');
     const oppShortInput = container.querySelector('#mt-opp-short');
     const halfMinInput = container.querySelector('#mt-half-min');
+    const notesInput = container.querySelector('#mt-notes');
 
     function syncHalfPresetChips(val) {
       container.querySelectorAll('[data-half-preset]').forEach((chip) => {
@@ -605,6 +686,7 @@
     }
     if (oppInput) oppInput.addEventListener('input', () => { draftOpponent = oppInput.value; updateOppVsLabel(); });
     if (oppShortInput) oppShortInput.addEventListener('input', () => { draftOpponentShort = oppShortInput.value; updateOppVsLabel(); });
+    if (notesInput) notesInput.addEventListener('input', () => { draftNotes = notesInput.value; });
     if (halfMinInput) {
       halfMinInput.addEventListener('input', () => {
         draftHalfMinutes = Number(halfMinInput.value) || 25;
@@ -669,6 +751,13 @@
 
     bindDraftPickerClicks(container);
 
+    container.querySelectorAll('[data-venue-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftVenue = btn.dataset.venueChoice === 'away' ? 'away' : 'home';
+        renderMatchesView();
+      });
+    });
+
     const form = container.querySelector('#new-match-form');
     if (form) {
       form.addEventListener('submit', async (e) => {
@@ -679,16 +768,20 @@
         }
         const title = titleInput.value.trim() || 'Partido';
         const date = dateInput.value;
+        const venue = draftVenue === 'away' ? 'away' : 'home';
         const opponentName = oppInput.value.trim() || 'Rival';
         const opponentShortName = oppShortInput.value.trim();
+        const notes = notesInput ? notesInput.value.trim() : draftNotes.trim();
         const halfMinutes = Math.max(5, Math.min(60, Number(halfMinInput.value) || 25));
 
         if (editingMatch) {
           const updates = {
             title,
             date,
+            venue,
             opponentName,
             opponentShortName,
+            notes,
             opponentColor: oppShirtInput.value,
             opponentShortsColor: oppShortsInput.value
           };
@@ -707,8 +800,10 @@
           await global.FutsalState.createMatch({
             title,
             date,
+            venue,
             opponentName,
             opponentShortName,
+            notes,
             halfMinutes,
             opponentColor: oppShirtInput.value,
             opponentShortsColor: oppShortsInput.value,
@@ -738,8 +833,10 @@
         editingMatchId = m.id;
         draftTitle = m.title || '';
         draftDate = m.date || '';
+        draftVenue = m.venue === 'away' ? 'away' : 'home';
         draftOpponent = m.opponentName || '';
         draftOpponentShort = m.opponentShortName || '';
+        draftNotes = m.notes || '';
         draftHalfMinutes =
           m.halfMinutes ||
           Math.round(((m.liveState.clock && m.liveState.clock.durationMs) || global.FutsalTimer.HALF_DURATION_MS) / 60000);
@@ -750,6 +847,56 @@
         isFormOpen = true;
         renderMatchesView();
         container.scrollTop = 0;
+      });
+    });
+
+    container.querySelectorAll('[data-match-notes]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = global.FutsalState.state.matches.find((item) => item.id === btn.dataset.matchNotes);
+        if (!m) return;
+        const { openModal, closeModal, escapeHtml } = global.FutsalUIKit;
+        const isAway = global.FutsalState.isMatchAway(m);
+        const existingNotes = String(m.notes || '');
+        openModal(`
+          <h3 class="modal-title">📝 Notas · ${escapeHtml(m.title)}</h3>
+          <p class="modal-desc" style="margin-bottom:8px;">
+            ${escapeHtml(m.opponentName)} (${isAway ? 'Visitante' : 'Local'}) · ${escapeHtml(formatShortDate(m.date))}
+          </p>
+          <div class="field" style="margin-bottom:12px;">
+            <textarea id="modal-match-notes-input" class="modal-notes-textarea" rows="5" maxlength="800" placeholder="Apunta detalles del rival antes del partido o conclusiones al terminar...">${escapeHtml(existingNotes)}</textarea>
+          </div>
+          <div class="modal-actions">
+            ${existingNotes.trim() ? '<button type="button" class="btn btn-danger-soft" id="btn-notes-clear" style="margin-right:auto;">Borrar nota</button>' : ''}
+            <button type="button" class="btn" id="btn-notes-cancel">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="btn-notes-save">Guardar</button>
+          </div>
+        `);
+
+        const ta = document.getElementById('modal-match-notes-input');
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+        const cancelBtn = document.getElementById('btn-notes-cancel');
+        const saveBtn = document.getElementById('btn-notes-save');
+        const clearBtn = document.getElementById('btn-notes-clear');
+
+        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+        if (saveBtn) {
+          saveBtn.addEventListener('click', async () => {
+            const val = ta ? ta.value.trim() : '';
+            await global.FutsalState.updateMatchInfo(m.id, { notes: val });
+            closeModal();
+            showToast(val ? 'Nota guardada' : 'Nota eliminada');
+          });
+        }
+        if (clearBtn) {
+          clearBtn.addEventListener('click', async () => {
+            await global.FutsalState.updateMatchInfo(m.id, { notes: '' });
+            closeModal();
+            showToast('Nota eliminada');
+          });
+        }
       });
     });
 

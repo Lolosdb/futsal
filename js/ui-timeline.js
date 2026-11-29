@@ -110,6 +110,9 @@
     const totalPassesFail = Object.values(counters.passesFail || {}).reduce((acc, v) => acc + v, 0);
     const totalTurnovers = Object.values(counters.turnovers || {}).reduce((acc, v) => acc + v, 0);
     const scoreLabel = match.status === 'finished' ? 'Marcador final' : 'Marcador actual';
+    const isAway = global.FutsalState.isMatchAway(match);
+    const leftScore = isAway ? match.liveState.opponentScore : match.liveState.teamScore;
+    const rightScore = isAway ? match.liveState.teamScore : match.liveState.opponentScore;
 
     container.innerHTML = `
       <div class="page-shell">
@@ -120,7 +123,7 @@
               <div class="timeline-header-info">
                 <h2 style="margin:0;">Cronología / Acta: ${escapeHtml(match.title)} vs ${escapeHtml(match.opponentName)}</h2>
                 <div class="card-subtitle">
-                  ${escapeHtml(match.date)} · ${scoreLabel}: <strong class="tabular-num">${match.liveState.teamScore} - ${match.liveState.opponentScore}</strong> · Eventos registrados: <strong class="tabular-num">${events.length}</strong>
+                  ${escapeHtml(match.date)} · ${isAway ? 'Visitante' : 'Local'} · ${scoreLabel}: <strong class="tabular-num">${leftScore} - ${rightScore}</strong> · Eventos registrados: <strong class="tabular-num">${events.length}</strong>
                 </div>
               </div>
             </div>
