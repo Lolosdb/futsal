@@ -9,7 +9,11 @@
     teamShortName: '',
     shirtColor: '#2563EB',
     shortsColor: '#111827',
-    defaultHalfMinutes: 25
+    defaultHalfMinutes: 25,
+    seasonBaseline: {
+      team: { wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 },
+      players: {}
+    }
   };
 
   // Historial Deshacer en memoria para no inflar IndexedDB ni los backups JSON
@@ -497,6 +501,63 @@
     return list;
   }
 
+  function normalizeSeasonBaseline(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const t = src.team && typeof src.team === 'object' ? src.team : {};
+    const cleanInt = (v) => Math.max(0, parseInt(v, 10) || 0);
+    const team = {
+      wins: cleanInt(t.wins),
+      draws: cleanInt(t.draws),
+      losses: cleanInt(t.losses),
+      goalsFor: cleanInt(t.goalsFor),
+      goalsAgainst: cleanInt(t.goalsAgainst)
+    };
+    const players = {};
+    if (src.players && typeof src.players === 'object') {
+      Object.entries(src.players).forEach(([pId, pData]) => {
+        if (!pData || typeof pData !== 'object') return;
+        const entry = {
+          starts: cleanInt(pData.starts),
+          subs: cleanInt(pData.subs),
+          goals: cleanInt(pData.goals),
+          assists: cleanInt(pData.assists),
+          yellow: cleanInt(pData.yellow),
+          red: cleanInt(pData.red)
+        };
+        if (
+          entry.starts > 0 ||
+          entry.subs > 0 ||
+          entry.goals > 0 ||
+          entry.assists > 0 ||
+          entry.yellow > 0 ||
+          entry.red > 0
+        ) {
+          players[pId] = entry;
+        }
+      });
+    }
+    return { team, players };
+  }
+
+  function getSeasonBaseline() {
+    return normalizeSeasonBaseline(state.settings && state.settings.seasonBaseline);
+  }
+
+  function hasSeasonBaseline() {
+    const b = getSeasonBaseline();
+    const t = b.team;
+    if (t.wins > 0 || t.draws > 0 || t.losses > 0 || t.goalsFor > 0 || t.goalsAgainst > 0) {
+      return true;
+    }
+    return Object.keys(b.players).length > 0;
+  }
+
+  async function saveSeasonBaseline(rawBaseline) {
+    const normalized = normalizeSeasonBaseline(rawBaseline);
+    await saveTeamSettings({ seasonBaseline: normalized });
+    return normalized;
+  }
+
   function isMatchAway(match) {
     return Boolean(match && match.venue === 'away');
   }
@@ -779,6 +840,13 @@
         Object.keys(times).forEach((id) => {
           times[id].stintMs = 0;
         });
+        live.halftimeTimer = {
+          open: true,
+          durationMs: DEFAULT_HALFTIME_MS,
+          remainingMs: DEFAULT_HALFTIME_MS,
+          running: true,
+          startedAt: Date.now()
+        };
       }
     } else if (newStatus === 'half2') {
       clock.half = 2;
@@ -1438,6 +1506,9 @@
     hasPlayerHistory,
     createMatch,
     updateMatchInfo,
+    getSeasonBaseline,
+    hasSeasonBaseline,
+    saveSeasonBaseline,
     isMatchAway,
     isTrackPassesEnabled,
     deleteMatch,

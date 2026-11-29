@@ -41,7 +41,9 @@
     return 'default';
   }
 
-  function buildStatsDataset(matchesToProcess) {
+  function buildStatsDataset(matchesToProcess, options) {
+    const opts = options || {};
+    const includeBaseline = Boolean(opts.includeBaseline);
     const { players } = global.FutsalState.state;
     const { getMatchEvents, getPlayerLiveTime } = global.FutsalState;
 
@@ -49,11 +51,13 @@
     const createEmptyRow = (playerObj) => ({
       player: playerObj,
       matchesPlayed: 0,
+      liveMatchesPlayed: 0,
       subsIn: 0,
       totalMs: 0,
       plusMinus: 0,
       passesOk: 0,
       passesFail: 0,
+      passesMatches: 0,
       turnovers: 0,
       shotsOn: 0,
       shotsOff: 0,
@@ -107,6 +111,7 @@
       cornersAgainst: 0,
       passesOk: 0,
       passesFail: 0,
+      passesMatches: 0,
       turnovers: 0,
       shotsOn: 0,
       shotsOff: 0,
@@ -170,22 +175,40 @@
       });
       participated.forEach((pId) => {
         const row = ensureRow(pId);
-        if (row) row.matchesPlayed += 1;
+        if (row) {
+          row.matchesPlayed += 1;
+          row.liveMatchesPlayed += 1;
+        }
       });
 
       const c = live.counters || {};
+      let matchPassesTotal = 0;
+      const matchPassPlayers = new Set();
       Object.entries(c.passesOk || {}).forEach(([id, v]) => {
         if (!v) return;
+        matchPassesTotal += v;
+        matchPassPlayers.add(id);
         team.passesOk += v;
         const row = ensureRow(id);
         if (row) row.passesOk += v;
       });
       Object.entries(c.passesFail || {}).forEach(([id, v]) => {
         if (!v) return;
+        matchPassesTotal += v;
+        matchPassPlayers.add(id);
         team.passesFail += v;
         const row = ensureRow(id);
         if (row) row.passesFail += v;
       });
+      if (matchPassesTotal > 0) {
+        team.passesMatches += 1;
+        const passParticipants = new Set(participated);
+        matchPassPlayers.forEach((id) => passParticipants.add(id));
+        passParticipants.forEach((pId) => {
+          const row = ensureRow(pId);
+          if (row) row.passesMatches += 1;
+        });
+      }
       Object.entries(c.turnovers || {}).forEach(([id, v]) => {
         if (!v) return;
         team.turnovers += v;
@@ -210,7 +233,11 @@
         if (ev.type === 'goal') {
           if (ev.half === 2) team.goalsForH2 += 1;
           else team.goalsForH1 += 1;
-          if (pr) pr.goals += 1;
+          team.shotsOn += 1;
+          if (pr) {
+            pr.goals += 1;
+            pr.shotsOn += 1;
+          }
           if (ev.assistPlayerId) {
             const ar = ensureRow(ev.assistPlayerId);
             if (ar) ar.assists += 1;
@@ -266,6 +293,35 @@
         }
       });
     });
+
+    // Sumar datos previos de temporada (jornadas anteriores al uso de la app) solo en vista global Temporada
+    if (includeBaseline && global.FutsalState && typeof global.FutsalState.getSeasonBaseline === 'function') {
+      const baseline = global.FutsalState.getSeasonBaseline();
+      const bt = baseline.team || {};
+      const baseWins = Number(bt.wins) || 0;
+      const baseDraws = Number(bt.draws) || 0;
+      const baseLosses = Number(bt.losses) || 0;
+      team.wins += baseWins;
+      team.draws += baseDraws;
+      team.losses += baseLosses;
+      team.matches += baseWins + baseDraws + baseLosses;
+      team.goalsFor += Number(bt.goalsFor) || 0;
+      team.goalsAgainst += Number(bt.goalsAgainst) || 0;
+
+      Object.entries(baseline.players || {}).forEach(([pId, bp]) => {
+        if (!bp) return;
+        const row = playerRows[pId];
+        if (!row) return;
+        const starts = Number(bp.starts) || 0;
+        const subs = Number(bp.subs) || 0;
+        row.matchesPlayed += starts + subs;
+        row.subsIn += subs;
+        row.goals += Number(bp.goals) || 0;
+        row.assists += Number(bp.assists) || 0;
+        row.yellow += Number(bp.yellow) || 0;
+        row.red += Number(bp.red) || 0;
+      });
+    }
 
     return {
       team,
@@ -479,7 +535,11 @@
         ? [matchForScope]
         : [];
 
-    const dataset = buildStatsDataset(targetMatches);
+    const hasBaseline =
+      global.FutsalState && typeof global.FutsalState.hasSeasonBaseline === 'function'
+        ? global.FutsalState.hasSeasonBaseline()
+        : false;
+    const dataset = buildStatsDataset(targetMatches, { includeBaseline: scopeMode === 'season' });
     const { team, rows } = dataset;
     const sortedRows = sortRows(rows);
     const cols = getColumnsForTab(playerTab);
@@ -651,7 +711,7 @@
               <div class="match-card-sub">
                 ${
                   scopeMode === 'season'
-                    ? `Acumulado global de la temporada (${matches.length} ${matches.length === 1 ? 'partido' : 'partidos'})`
+                    ? `Acumulado global de la temporada (${team.matches} ${team.matches === 1 ? 'partido' : 'partidos'}${hasBaseline ? ' · incluye datos previos' : ''})`
                     : matchForScope
                     ? `${escapeHtml(matchForScope.title)} (${global.FutsalState.isMatchAway(matchForScope) ? 'Visitante' : 'Local'}) · vs ${escapeHtml(matchForScope.opponentName)}`
                     : 'Sin partidos registrados'
@@ -662,7 +722,7 @@
 
           <div class="stats-hero-controls">
             <div class="stats-seg-control" role="group" aria-label="Alcance">
-              <button type="button" class="stats-seg-btn ${scopeMode === 'season' ? 'active' : ''}" id="btn-scope-season">Temporada (${matches.length})</button>
+              <button type="button" class="stats-seg-btn ${scopeMode === 'season' ? 'active' : ''}" id="btn-scope-season">Temporada (${team.matches})</button>
               <button type="button" class="stats-seg-btn ${scopeMode === 'match' ? 'active' : ''}" id="btn-scope-match" ${matches.length === 0 ? 'disabled' : ''}>Por partido</button>
             </div>
 
@@ -685,7 +745,13 @@
               <button type="button" class="stats-seg-btn ${sectionMode === 'players' ? 'active' : ''}" data-stats-sec="players">Jugadores</button>
             </div>
 
-            <button type="button" id="btn-stats-export" class="btn btn-sm btn-success" ${matches.length === 0 ? 'disabled' : ''}>📥 Exportar</button>
+            ${
+              scopeMode === 'season'
+                ? `<button type="button" id="btn-stats-baseline" class="btn btn-sm ${hasBaseline ? 'btn-primary' : ''}" title="Cargar o editar estadísticas acumuladas de jornadas anteriores">📝 Datos previos</button>`
+                : ''
+            }
+
+            <button type="button" id="btn-stats-export" class="btn btn-sm btn-success" ${matches.length === 0 && !hasBaseline ? 'disabled' : ''}>📥 Exportar</button>
           </div>
         </div>
 
@@ -709,9 +775,22 @@
                   <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:0%;"></span></div>
                   <div class="stats-kpi-foot">Partido en modo Sin pases · ${team.turnovers} pérdidas</div>
                 </div>`
-              : `<div class="stats-kpi-card">
+              : scopeMode === 'season' && team.passesMatches === 0
+              ? `<div class="stats-kpi-card">
                   <div class="stats-kpi-top">
                     <span class="stats-kpi-label">Precisión de pase</span>
+                    <strong class="stats-kpi-big" style="color:var(--text-muted); font-size:1.15rem;">Sin registro</strong>
+                  </div>
+                  <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:0%;"></span></div>
+                  <div class="stats-kpi-foot">Sin conteo de pases en los ${team.matches} ${team.matches === 1 ? 'partido' : 'partidos'} · ${team.turnovers} pérdidas</div>
+                </div>`
+              : `<div class="stats-kpi-card">
+                  <div class="stats-kpi-top">
+                    <span class="stats-kpi-label" style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">Precisión de pase${
+                      scopeMode === 'season'
+                        ? `<span class="player-kpi-tag" style="margin-top:0; text-transform:none; letter-spacing:0;">${team.passesMatches} ${team.passesMatches === 1 ? 'Partido' : 'Partidos'}</span>`
+                        : ''
+                    }</span>
                     <strong class="stats-kpi-big is-green">${passP}%</strong>
                   </div>
                   <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:${passP}%;"></span></div>
@@ -938,6 +1017,11 @@
       });
     });
 
+    const baselineBtn = container.querySelector('#btn-stats-baseline');
+    if (baselineBtn) {
+      baselineBtn.addEventListener('click', openSeasonBaselineModal);
+    }
+
     const exportBtn = container.querySelector('#btn-stats-export');
     if (exportBtn) {
       exportBtn.addEventListener('click', () => {
@@ -950,10 +1034,165 @@
     }
   }
 
+  function openSeasonBaselineModal() {
+    const { openModal, closeModal, escapeHtml, showToast } = global.FutsalUIKit;
+    const baseline = global.FutsalState.getSeasonBaseline();
+    const players = (global.FutsalState.state.players || [])
+      .slice()
+      .sort((a, b) => Number(a.number || 999) - Number(b.number || 999));
+    const bt = baseline.team;
+
+    openModal(`
+      <div class="baseline-modal">
+        <h3 class="modal-title">📝 Datos previos de temporada</h3>
+        <p class="modal-desc" style="margin-bottom:10px;">
+          Introduce el acumulado de las jornadas jugadas antes de empezar a usar la app. Se sumará automáticamente a <strong>Temporada</strong> y al perfil de cada jugador, sin alterar los partidos individuales ni las medias de minutos en vivo.
+        </p>
+
+        <div class="baseline-section-title">Balance previo del equipo (opcional)</div>
+        <div class="baseline-team-grid">
+          <div class="baseline-team-field">
+            <label for="bl-team-w">Victorias</label>
+            <input id="bl-team-w" type="number" min="0" max="99" inputmode="numeric" value="${bt.wins}" />
+          </div>
+          <div class="baseline-team-field">
+            <label for="bl-team-d">Empates</label>
+            <input id="bl-team-d" type="number" min="0" max="99" inputmode="numeric" value="${bt.draws}" />
+          </div>
+          <div class="baseline-team-field">
+            <label for="bl-team-l">Derrotas</label>
+            <input id="bl-team-l" type="number" min="0" max="99" inputmode="numeric" value="${bt.losses}" />
+          </div>
+          <div class="baseline-team-field">
+            <label for="bl-team-gf">Goles favor</label>
+            <input id="bl-team-gf" type="number" min="0" max="999" inputmode="numeric" value="${bt.goalsFor}" />
+          </div>
+          <div class="baseline-team-field">
+            <label for="bl-team-ga">Goles contra</label>
+            <input id="bl-team-ga" type="number" min="0" max="999" inputmode="numeric" value="${bt.goalsAgainst}" />
+          </div>
+        </div>
+
+        <div class="baseline-section-title" style="margin-top:12px;">Acumulado previo por jugador</div>
+        <div class="baseline-table-wrap">
+          <table class="baseline-table">
+            <thead>
+              <tr>
+                <th class="bl-col-player">Jugador</th>
+                <th>Titular</th>
+                <th>Suplente</th>
+                <th>Goles</th>
+                <th>Asist.</th>
+                <th title="Tarjetas amarillas"><span class="kpi-card-icon is-yellow bl-th-card" aria-label="Amarillas"></span></th>
+                <th title="Tarjetas rojas"><span class="kpi-card-icon is-red bl-th-card" aria-label="Rojas"></span></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                players.length === 0
+                  ? '<tr><td colspan="7" style="text-align:center; padding:14px; color:var(--text-muted);">No hay jugadores en la plantilla.</td></tr>'
+                  : players
+                      .map((p) => {
+                        const bp = baseline.players[p.id] || { starts: 0, subs: 0, goals: 0, assists: 0, yellow: 0, red: 0 };
+                        return `
+                          <tr data-bl-player="${p.id}">
+                            <td class="bl-col-player">
+                              <span class="bl-dorsal">${p.number}</span>
+                              <span class="bl-name">${escapeHtml(p.name)}</span>
+                            </td>
+                            <td><input type="number" min="0" max="99" inputmode="numeric" data-bl-field="starts" value="${bp.starts}" aria-label="Titular ${escapeHtml(p.name)}" /></td>
+                            <td><input type="number" min="0" max="99" inputmode="numeric" data-bl-field="subs" value="${bp.subs}" aria-label="Suplente ${escapeHtml(p.name)}" /></td>
+                            <td><input type="number" min="0" max="999" inputmode="numeric" data-bl-field="goals" value="${bp.goals}" aria-label="Goles ${escapeHtml(p.name)}" /></td>
+                            <td><input type="number" min="0" max="999" inputmode="numeric" data-bl-field="assists" value="${bp.assists}" aria-label="Asistencias ${escapeHtml(p.name)}" /></td>
+                            <td><input type="number" min="0" max="99" inputmode="numeric" data-bl-field="yellow" value="${bp.yellow}" aria-label="Amarillas ${escapeHtml(p.name)}" /></td>
+                            <td><input type="number" min="0" max="99" inputmode="numeric" data-bl-field="red" value="${bp.red}" aria-label="Rojas ${escapeHtml(p.name)}" /></td>
+                          </tr>
+                        `;
+                      })
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="modal-actions" style="margin-top:12px;">
+          <button type="button" class="btn btn-danger-soft" id="btn-bl-reset" style="margin-right:auto;">Poner a cero</button>
+          <button type="button" class="btn" id="btn-bl-cancel">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="btn-bl-save">Guardar datos previos</button>
+        </div>
+      </div>
+    `);
+
+    const modalCard = document.getElementById('modal-card');
+    if (modalCard) {
+      modalCard.classList.add('is-wide-modal');
+      modalCard.querySelectorAll('input[type="number"]').forEach((inp) => {
+        inp.addEventListener('focus', () => inp.select());
+      });
+    }
+
+    const cleanupWide = () => {
+      if (modalCard) modalCard.classList.remove('is-wide-modal');
+      closeModal();
+    };
+
+    const cancelBtn = document.getElementById('btn-bl-cancel');
+    if (cancelBtn) cancelBtn.addEventListener('click', cleanupWide);
+
+    const resetBtn = document.getElementById('btn-bl-reset');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        if (modalCard) {
+          modalCard.querySelectorAll('input[type="number"]').forEach((inp) => {
+            inp.value = '0';
+          });
+        }
+      });
+    }
+
+    const saveBtn = document.getElementById('btn-bl-save');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', async () => {
+        const readVal = (id) => Math.max(0, parseInt((document.getElementById(id) || {}).value, 10) || 0);
+        const nextBaseline = {
+          team: {
+            wins: readVal('bl-team-w'),
+            draws: readVal('bl-team-d'),
+            losses: readVal('bl-team-l'),
+            goalsFor: readVal('bl-team-gf'),
+            goalsAgainst: readVal('bl-team-ga')
+          },
+          players: {}
+        };
+        if (modalCard) {
+          modalCard.querySelectorAll('tr[data-bl-player]').forEach((tr) => {
+            const pId = tr.dataset.blPlayer;
+            const getF = (field) => {
+              const el = tr.querySelector(`[data-bl-field="${field}"]`);
+              return Math.max(0, parseInt(el ? el.value : '0', 10) || 0);
+            };
+            nextBaseline.players[pId] = {
+              starts: getF('starts'),
+              subs: getF('subs'),
+              goals: getF('goals'),
+              assists: getF('assists'),
+              yellow: getF('yellow'),
+              red: getF('red')
+            };
+          });
+        }
+        await global.FutsalState.saveSeasonBaseline(nextBaseline);
+        cleanupWide();
+        showToast('Datos previos de temporada guardados');
+      });
+    }
+  }
+
   global.FutsalUIStats = {
     renderStatsView,
     openMatchStats,
     resetNavigationState,
-    buildStatsDataset
+    buildStatsDataset,
+    openSeasonBaselineModal
   };
 })(window);

@@ -92,12 +92,15 @@
     const backdrop = document.getElementById('modal-backdrop');
     const card = document.getElementById('modal-card');
     if (!backdrop || !card) return;
+    card.classList.remove('is-wide-modal');
     card.innerHTML = htmlContent;
     backdrop.classList.add('open');
   }
 
   function closeModal() {
     const backdrop = document.getElementById('modal-backdrop');
+    const card = document.getElementById('modal-card');
+    if (card) card.classList.remove('is-wide-modal');
     if (backdrop) backdrop.classList.remove('open');
   }
 

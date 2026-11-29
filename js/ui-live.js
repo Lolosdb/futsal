@@ -58,28 +58,19 @@
       const isFirstHalf =
         (match.status === 'pre' || match.status === 'half1') &&
         match.liveState.clock.half !== 2;
-      if (isFirstHalf) {
-        notifiedHalftimeEnd = false;
-        global.FutsalState.finishFirstHalfAuto()
-          .then(() => {
-            autoPausingClock = false;
-            global.FutsalUIKit.showToast('⏱️ Fin de 1.ª Parte · Descanso iniciado');
-            global.FutsalUIKit.vibrateTap([160, 80, 160]);
-          })
-          .catch(() => {
-            autoPausingClock = false;
-          });
-      } else {
-        global.FutsalState.pauseClock()
-          .then(() => {
-            autoPausingClock = false;
-            global.FutsalUIKit.showToast('⏱️ Tiempo de la parte finalizado (00:00)');
-            global.FutsalUIKit.vibrateTap([120, 60, 120]);
-          })
-          .catch(() => {
-            autoPausingClock = false;
-          });
-      }
+      global.FutsalState.pauseClock()
+        .then(() => {
+          autoPausingClock = false;
+          global.FutsalUIKit.showToast(
+            isFirstHalf
+              ? '⏱️ 00:00 de 1.ª Parte · Sigue registrando o pulsa Descanso cuando pite'
+              : '⏱️ 00:00 de 2.ª Parte · Sigue registrando o pulsa Final cuando pite'
+          );
+          global.FutsalUIKit.vibrateTap([140, 70, 140]);
+        })
+        .catch(() => {
+          autoPausingClock = false;
+        });
     }
 
     el.textContent = global.FutsalTimer.formatClock(rem);
@@ -95,6 +86,20 @@
     if (startBtn) startBtn.classList.toggle('needs-start', showPausedWarn);
     const pausedPill = document.getElementById('meta-paused-pill');
     if (pausedPill) pausedPill.style.display = showPausedWarn ? '' : 'none';
+
+    const htPhaseBtn = document.querySelector('.phase-btn[data-phase="halftime"]');
+    if (htPhaseBtn) {
+      const promptHalftime =
+        (match.status === 'pre' || match.status === 'half1') &&
+        match.liveState.clock.half !== 2 &&
+        rem <= 0;
+      htPhaseBtn.classList.toggle('needs-action', promptHalftime);
+    }
+    const finPhaseBtn = document.querySelector('.phase-btn[data-phase="finished"]');
+    if (finPhaseBtn) {
+      const promptFinish = match.status === 'half2' && rem <= 0;
+      finPhaseBtn.classList.toggle('needs-action', promptFinish);
+    }
 
     // Cuenta atrás grande de Descanso (calculada por timestamp real: funciona con pantalla apagada)
     const ht = match.liveState.halftimeTimer;
@@ -538,6 +543,7 @@
         else if (ev.type === 'shot_off') shotsOff += 1;
         else if (ev.type === 'save') saves += 1;
         else if (ev.type === 'goal') {
+          shotsOn += 1;
           if (ev.half === 2) h2For += 1;
           else h1For += 1;
           const scorer = ev.playerId ? getPlayerById(ev.playerId) : null;

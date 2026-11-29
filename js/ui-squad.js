@@ -43,7 +43,7 @@
 
   function buildSeasonStatsMap() {
     const matches = global.FutsalState.state.matches || [];
-    const dataset = global.FutsalUIStats.buildStatsDataset(matches);
+    const dataset = global.FutsalUIStats.buildStatsDataset(matches, { includeBaseline: true });
     const map = {};
     dataset.rows.forEach((row) => {
       if (row && row.player && row.player.id) {
@@ -268,11 +268,13 @@
     const statsMap = buildSeasonStatsMap();
     const s = statsMap[player.id] || {
       matchesPlayed: 0,
+      liveMatchesPlayed: 0,
       subsIn: 0,
       totalMs: 0,
       plusMinus: 0,
       passesOk: 0,
       passesFail: 0,
+      passesMatches: 0,
       turnovers: 0,
       shotsOn: 0,
       shotsOff: 0,
@@ -293,6 +295,16 @@
     const pmClass = s.plusMinus > 0 ? 'val-pos' : s.plusMinus < 0 ? 'val-neg' : '';
     const pmText = s.plusMinus > 0 ? `+${s.plusMinus}` : String(s.plusMinus);
     const showGkStats = isGk || s.saves > 0 || s.goalsConceded > 0;
+    const liveCount = Number(s.liveMatchesPlayed) || 0;
+    const avgMs = liveCount > 0 ? Math.round(s.totalMs / liveCount) : 0;
+    const minSubText =
+      liveCount > 0
+        ? `Media: ${global.FutsalTimer.formatElapsedClock(avgMs)} / part.`
+        : 'Sin cronometrar';
+    const passesMatchBadge =
+      s.passesMatches > 0
+        ? `${s.passesMatches} ${s.passesMatches === 1 ? 'Partido' : 'Partidos'}`
+        : '';
 
     container.innerHTML = `
       <div class="page-shell">
@@ -359,57 +371,76 @@
 
             <div class="player-kpi-grid">
               <div class="player-kpi">
-                <span>Partidos (PJ)</span>
-                <strong>${s.matchesPlayed}</strong>
+                <span class="player-kpi-label">Partidos</span>
+                <strong class="player-kpi-val">${s.matchesPlayed}</strong>
+                <small class="player-kpi-sub">${s.subsIn} desde banquillo</small>
               </div>
               <div class="player-kpi">
-                <span>Minutos</span>
-                <strong>${global.FutsalTimer.formatElapsedClock(s.totalMs)}</strong>
+                <span class="player-kpi-label">Minutos</span>
+                <strong class="player-kpi-val">${global.FutsalTimer.formatElapsedClock(s.totalMs)}</strong>
+                <small class="player-kpi-sub">${minSubText}</small>
+              </div>
+              <div class="player-kpi is-accent-green">
+                <span class="player-kpi-label">Goles</span>
+                <strong class="player-kpi-val">${s.goals}</strong>
+              </div>
+              <div class="player-kpi is-accent-blue">
+                <span class="player-kpi-label">Asistencias</span>
+                <strong class="player-kpi-val">${s.assists}</strong>
               </div>
               <div class="player-kpi">
-                <span>Goles</span>
-                <strong>${s.goals}</strong>
+                <span class="player-kpi-label">Balance goles</span>
+                <strong class="player-kpi-val ${pmClass}">${pmText}</strong>
+                <small class="player-kpi-sub">Con él en pista</small>
               </div>
               <div class="player-kpi">
-                <span>Asistencias</span>
-                <strong>${s.assists}</strong>
+                <span class="player-kpi-label">Pases</span>
+                <strong class="player-kpi-val">${s.passesMatches > 0 ? pct(s.passesOk, s.passesOk + s.passesFail) : '—'}</strong>
+                <small class="player-kpi-sub">${
+                  s.passesMatches > 0
+                    ? `${s.passesOk} OK · ${s.passesFail} fall. · ${s.turnovers} pérd.`
+                    : `Sin conteo · ${s.turnovers} pérd.`
+                }</small>
+                ${passesMatchBadge ? `<span class="player-kpi-tag">${passesMatchBadge}</span>` : ''}
               </div>
               <div class="player-kpi">
-                <span>+/- en pista</span>
-                <strong class="${pmClass}">${pmText}</strong>
+                <span class="player-kpi-label">Tiros</span>
+                <strong class="player-kpi-val">${s.shotsOn} / ${s.shotsOn + s.shotsOff}</strong>
+                <small class="player-kpi-sub">${s.shotsOn} puerta · ${s.shotsOff} fuera</small>
               </div>
               <div class="player-kpi">
-                <span>% Pase</span>
-                <strong>${pct(s.passesOk, s.passesOk + s.passesFail)}</strong>
-                <small>${s.passesOk} OK / ${s.passesFail} F · ${s.turnovers} P</small>
+                <span class="player-kpi-label">Regates</span>
+                <strong class="player-kpi-val">${pct(s.dribbleOk, s.dribbleOk + s.dribbleFail)}</strong>
+                <small class="player-kpi-sub">${s.dribbleOk} OK · ${s.dribbleFail} fall.</small>
               </div>
               <div class="player-kpi">
-                <span>Tiros</span>
-                <strong>${s.shotsOn} / ${s.shotsOn + s.shotsOff}</strong>
-                <small>${s.shotsOn} puerta · ${s.shotsOff} fuera</small>
+                <span class="player-kpi-label">Recuperaciones</span>
+                <strong class="player-kpi-val">${s.recoveries}</strong>
               </div>
               <div class="player-kpi">
-                <span>Regates</span>
-                <strong>${pct(s.dribbleOk, s.dribbleOk + s.dribbleFail)}</strong>
-                <small>${s.dribbleOk} OK / ${s.dribbleFail} fall.</small>
+                <span class="player-kpi-label">Faltas</span>
+                <strong class="player-kpi-val">${s.foulsCommitted} / ${s.foulsReceived}</strong>
+                <small class="player-kpi-sub">Cometidas · Recibidas</small>
               </div>
               <div class="player-kpi">
-                <span>Recuperaciones</span>
-                <strong>${s.recoveries}</strong>
-              </div>
-              <div class="player-kpi">
-                <span>Faltas (Com / Rec)</span>
-                <strong>${s.foulsCommitted} / ${s.foulsReceived}</strong>
-              </div>
-              <div class="player-kpi">
-                <span>Tarjetas (TA / TR)</span>
-                <strong>${s.yellow} / ${s.red}</strong>
+                <span class="player-kpi-label">Tarjetas</span>
+                <div class="kpi-cards-pair" aria-label="${s.yellow} amarillas, ${s.red} rojas">
+                  <span class="kpi-card-item" title="Tarjetas amarillas">
+                    <span class="kpi-card-icon is-yellow" aria-hidden="true"></span>
+                    <strong class="player-kpi-val">${s.yellow}</strong>
+                  </span>
+                  <span class="kpi-card-item" title="Tarjetas rojas">
+                    <span class="kpi-card-icon is-red" aria-hidden="true"></span>
+                    <strong class="player-kpi-val">${s.red}</strong>
+                  </span>
+                </div>
               </div>
               ${
                 showGkStats
                   ? `<div class="player-kpi is-gk-kpi">
-                      <span>Paradas / Encaj.</span>
-                      <strong>${s.saves} / ${s.goalsConceded}</strong>
+                      <span class="player-kpi-label">Portería</span>
+                      <strong class="player-kpi-val">${s.saves} / ${s.goalsConceded}</strong>
+                      <small class="player-kpi-sub">Paradas · Encajados</small>
                     </div>`
                   : ''
               }

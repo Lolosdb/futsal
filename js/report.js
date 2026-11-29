@@ -170,7 +170,11 @@
       } else if (ev.type === 'goal') {
         if (ev.half === 2) team.goalsForH2 += 1;
         else team.goalsForH1 += 1;
-        if (pr) pr.goals += 1;
+        team.shotsOn += 1;
+        if (pr) {
+          pr.goals += 1;
+          pr.shotsOn += 1;
+        }
         if (ev.assistPlayerId) {
           const ar = ensureRow(ev.assistPlayerId);
           if (ar) ar.assists += 1;
@@ -1408,6 +1412,16 @@
       else if (gf < ga) losses += 1;
       else draws += 1;
     });
+    if (global.FutsalState && typeof global.FutsalState.getSeasonBaseline === 'function') {
+      const bt = global.FutsalState.getSeasonBaseline().team || {};
+      const bw = Number(bt.wins) || 0;
+      const bd = Number(bt.draws) || 0;
+      const bl = Number(bt.losses) || 0;
+      wins += bw;
+      draws += bd;
+      losses += bl;
+      played += bw + bd + bl;
+    }
     return { played, wins, draws, losses };
   }
 
