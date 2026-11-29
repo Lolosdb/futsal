@@ -21,8 +21,12 @@
   function openLiveNav() {
     const shell = document.querySelector('.app-shell');
     if (!shell || !shell.classList.contains('live-immersive')) return;
+    const wasOpen = shell.classList.contains('nav-open');
     shell.classList.add('nav-open');
     syncMenuTriggerAria(true);
+    if (!wasOpen && typeof pushOverlayHistoryState === 'function') {
+      pushOverlayHistoryState('nav');
+    }
   }
 
   function toggleLiveNav() {
@@ -31,7 +35,12 @@
     const willOpen = !shell.classList.contains('nav-open');
     shell.classList.toggle('nav-open', willOpen);
     syncMenuTriggerAria(willOpen);
+    if (willOpen && typeof pushOverlayHistoryState === 'function') {
+      pushOverlayHistoryState('nav');
+    }
   }
+
+  let pushOverlayHistoryState = null;
 
   function syncLivePassesToggle() {
     const btn = document.getElementById('btn-live-passes-toggle');
@@ -377,9 +386,147 @@
     await global.FutsalState.init();
     registerServiceWorker();
 
-    window.addEventListener('beforeunload', (e) => {
+    // Protección contra pulsaciones accidentales del botón/gesto Atrás en tablet y móvil
+    // Nota: en Chrome/Android, history.pushState necesita activación por gesto de usuario para no ser saltado al pulsar Atrás
+    let allowAppExit = false;
+    let exitModalOpen = false;
+    let guardDepth = 0;
+    let guardArmedWithGesture = false;
+
+    function armBackExitGuard(fromUserGesture) {
+      try {
+        if (!history.state || (!history.state.futsalGuard && !history.state.futsalOverlay)) {
+          history.pushState({ futsalGuard: true }, '', location.href);
+          guardDepth += 1;
+          guardArmedWithGesture = Boolean(fromUserGesture);
+        } else if (fromUserGesture && !guardArmedWithGesture) {
+          history.pushState({ futsalGuard: true }, '', location.href);
+          guardDepth += 1;
+          guardArmedWithGesture = true;
+        }
+      } catch (_err) {
+        // Ignorar en entornos sin History API
+      }
+    }
+
+    pushOverlayHistoryState = (kind) => {
+      try {
+        armBackExitGuard(true);
+        history.pushState({ futsalOverlay: kind || 'overlay' }, '', location.href);
+        guardDepth += 1;
+      } catch (_err) {
+        // Ignorar
+      }
+    };
+
+    function openExitConfirmModal() {
+      if (exitModalOpen) return;
+      exitModalOpen = true;
       const m = global.FutsalState.getActiveMatch();
-      if (m && m.liveState && m.liveState.clock && m.liveState.clock.running) {
+      const isClockRunning = Boolean(m && m.liveState && m.liveState.clock && m.liveState.clock.running);
+      global.FutsalUIKit.openModal(`
+        <h3 class="modal-title">¿Salir de Futsal Live?</h3>
+        <p class="modal-desc">
+          ${
+            isClockRunning
+              ? '<strong>El reloj del partido está en marcha.</strong> Si sales ahora podrías interrumpir el seguimiento en directo.'
+              : '¿Seguro que quieres salir de la aplicación? Todos tus datos guardados se mantendrán seguros en el dispositivo.'
+          }
+        </p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-danger-soft" id="btn-exit-confirm">Sí, salir</button>
+          <button type="button" class="btn btn-primary" id="btn-exit-stay">Seguir en la app</button>
+        </div>
+      `);
+
+      const stayBtn = document.getElementById('btn-exit-stay');
+      const confirmBtn = document.getElementById('btn-exit-confirm');
+
+      if (stayBtn) {
+        stayBtn.addEventListener('click', () => {
+          exitModalOpen = false;
+          global.FutsalUIKit.closeModal();
+          armBackExitGuard(true);
+        });
+      }
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', () => {
+          allowAppExit = true;
+          exitModalOpen = false;
+          global.FutsalUIKit.closeModal();
+          const stepsBack = Math.max(1, guardDepth + 1);
+          try {
+            history.go(-stepsBack);
+          } catch (_err) {
+            history.back();
+          }
+        });
+      }
+    }
+
+    if (backdrop) {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) {
+          exitModalOpen = false;
+          armBackExitGuard(true);
+        }
+      });
+    }
+
+    armBackExitGuard(false);
+    document.addEventListener(
+      'pointerdown',
+      () => {
+        if (!allowAppExit) armBackExitGuard(true);
+      },
+      { passive: true }
+    );
+
+    window.addEventListener('popstate', () => {
+      if (allowAppExit) return;
+      if (guardDepth > 0) guardDepth -= 1;
+
+      // 1. Si el menú desplegable está abierto, Atrás solo lo cierra (manteniendo el centinela previo intacto)
+      const shell = document.querySelector('.app-shell');
+      if (shell && shell.classList.contains('live-immersive') && shell.classList.contains('nav-open')) {
+        closeLiveNav();
+        return;
+      }
+
+      // 2. Si hay un modal abierto, Atrás lo cierra
+      if (backdrop && backdrop.classList.contains('open')) {
+        exitModalOpen = false;
+        global.FutsalUIKit.closeModal();
+        armBackExitGuard(false);
+        return;
+      }
+
+      // 3. Si está abierto el selector rápido de jugadores en directo, Atrás lo cierra
+      const pickerOverlay = document.getElementById('actions-picker-overlay');
+      if (pickerOverlay && pickerOverlay.classList.contains('open')) {
+        pickerOverlay.classList.remove('open');
+        pickerOverlay.innerHTML = '';
+        armBackExitGuard(false);
+        return;
+      }
+
+      // 4. Si no hay nada abierto, frenar la salida y pedir confirmación
+      guardArmedWithGesture = false;
+      armBackExitGuard(false);
+      openExitConfirmModal();
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if (allowAppExit) return;
+      const m = global.FutsalState.getActiveMatch();
+      const inProgress = Boolean(
+        m &&
+          ((m.liveState && m.liveState.clock && m.liveState.clock.running) ||
+            m.status === 'half1' ||
+            m.status === 'halftime' ||
+            m.status === 'half2')
+      );
+      if (inProgress) {
         e.preventDefault();
         e.returnValue = '';
       }

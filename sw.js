@@ -1,4 +1,4 @@
-const CACHE_NAME = 'futsal-live-v90';
+const CACHE_NAME = 'futsal-live-v92';
 const NETWORK_TIMEOUT_MS = 1800;
 const ASSETS = [
   './',
@@ -23,7 +23,7 @@ const ASSETS = [
   './js/ui-live.js?v=52',
   './js/ui-timeline.js?v=9',
   './js/ui-stats.js?v=16',
-  './js/app.js?v=12'
+  './js/app.js?v=14'
 ];
 
 self.addEventListener('install', (event) => {
