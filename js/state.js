@@ -1027,6 +1027,34 @@
     return true;
   }
 
+  // Ajuste directo de contadores de partido (p. ej. edición postpartido de pases)
+  async function adjustMatchCounter(matchId, counterKey, playerId, delta, options) {
+    const match = state.matches.find((m) => m.id === matchId);
+    if (!match || !playerId || !counterKey) return null;
+    if (!match.liveState) match.liveState = {};
+    if (!match.liveState.counters) {
+      match.liveState.counters = {
+        passesOk: {},
+        passesFail: {},
+        recoveries: {},
+        turnovers: {},
+        saves: {}
+      };
+    }
+    if (!match.liveState.counters[counterKey]) {
+      match.liveState.counters[counterKey] = {};
+    }
+    const prev = Number(match.liveState.counters[counterKey][playerId]) || 0;
+    const next = Math.max(0, prev + Number(delta || 0));
+    if (next === prev) return prev;
+    match.liveState.counters[counterKey][playerId] = next;
+    await persistMatch(match);
+    if (!(options && options.silent)) {
+      notify('stats');
+    }
+    return next;
+  }
+
   // Registro de evento con momento del partido
   async function recordEvent(payload) {
     const match = getActiveMatch();
@@ -1527,6 +1555,7 @@
     setHalftimeTimerMinutes,
     closeHalftimeOverlay,
     recordQuickCounter,
+    adjustMatchCounter,
     recordEvent,
     requestTimeout,
     assignPlayerToEvent,

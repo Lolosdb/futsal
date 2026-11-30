@@ -16,10 +16,14 @@
   let draftBench = [];
   let draftOpponentShirt = '#DC2626';
   let draftOpponentShorts = '#111827';
+  let passesMatchId = null;
+  let passesUndoStack = [];
 
   function openListView() {
     resetDraftForm();
     isFormOpen = false;
+    passesMatchId = null;
+    passesUndoStack = [];
   }
 
   function resetDraftForm() {
@@ -250,6 +254,16 @@
     const { matches, activeMatchId, settings } = global.FutsalState.state;
     const { escapeHtml, renderKitSVG, PRESET_COLORS } = global.FutsalUIKit;
 
+    if (passesMatchId) {
+      const targetMatch = matches.find((m) => m.id === passesMatchId);
+      if (targetMatch) {
+        renderPassesEditorView(container, targetMatch);
+        return;
+      }
+      passesMatchId = null;
+      passesUndoStack = [];
+    }
+
     let editingMatch = editingMatchId ? matches.find((m) => m.id === editingMatchId) : null;
     if (editingMatchId && !editingMatch) {
       resetDraftForm();
@@ -370,9 +384,12 @@
                                     <button type="button" class="btn btn-sm btn-primary" data-stats-general="${m.id}">📊 Generales</button>
                                     <button type="button" class="btn btn-sm btn-dark" data-stats-players="${m.id}">👥 Por jugador</button>
                                   </div>
-                                  <div class="saved-match-actions-row is-three-del">
+                                  <div class="saved-match-actions-row is-two">
+                                    <button type="button" class="btn btn-sm btn-passes-action" data-edit-passes="${m.id}">🎯 Pases</button>
                                     <button type="button" class="btn btn-sm btn-timeline-action" data-match-timeline="${m.id}">📋 Cronología</button>
-                                    <button type="button" class="btn btn-sm btn-success" data-download-match="${m.id}">📥 Descargar</button>
+                                  </div>
+                                  <div class="saved-match-actions-row is-download-del">
+                                    <button type="button" class="btn btn-sm btn-success" data-download-match="${m.id}">📥 Descargar informe</button>
                                     <button type="button" class="btn btn-sm btn-danger btn-icon-del" data-del-match="${m.id}" title="Borrar partido" aria-label="Borrar partido">🗑️</button>
                                   </div>
                                 </div>`
@@ -934,6 +951,15 @@
       });
     });
 
+    container.querySelectorAll('[data-edit-passes]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        passesMatchId = btn.dataset.editPasses;
+        passesUndoStack = [];
+        renderMatchesView();
+        container.scrollTop = 0;
+      });
+    });
+
     container.querySelectorAll('[data-match-timeline]').forEach((btn) => {
       btn.addEventListener('click', () => {
         global.FutsalUITimeline.openMatchTimeline(btn.dataset.matchTimeline, 'matches');
@@ -977,6 +1003,234 @@
             renderMatchesView();
           });
         }
+      });
+    });
+  }
+
+  function getPassEditorPlayers(match) {
+    const idSet = new Set();
+    if (match.squad) {
+      (match.squad.starters || []).forEach((id) => idSet.add(id));
+      (match.squad.bench || []).forEach((id) => idSet.add(id));
+    }
+    const c = (match.liveState && match.liveState.counters) || {};
+    Object.entries(c.passesOk || {}).forEach(([id, v]) => {
+      if ((Number(v) || 0) > 0) idSet.add(id);
+    });
+    Object.entries(c.passesFail || {}).forEach(([id, v]) => {
+      if ((Number(v) || 0) > 0) idSet.add(id);
+    });
+
+    return Array.from(idSet)
+      .map((id) => {
+        const p = global.FutsalState.getPlayerById(id);
+        if (p) return p;
+        return { id, number: '—', name: 'Jugador eliminado', position: '' };
+      })
+      .sort((a, b) => {
+        const na = Number(a.number);
+        const nb = Number(b.number);
+        if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+        if (Number.isFinite(na) && !Number.isFinite(nb)) return -1;
+        if (!Number.isFinite(na) && Number.isFinite(nb)) return 1;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+      });
+  }
+
+  function formatPassPct(ok, fail) {
+    const total = ok + fail;
+    if (total <= 0) return '—';
+    return `${Math.round((ok / total) * 100)}%`;
+  }
+
+  function computePassTotals(match) {
+    const c = (match.liveState && match.liveState.counters) || {};
+    const ok = Object.values(c.passesOk || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+    const fail = Object.values(c.passesFail || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+    return { ok, fail, total: ok + fail, pct: formatPassPct(ok, fail) };
+  }
+
+  function updatePassCardDom(container, match, playerId) {
+    const c = (match.liveState && match.liveState.counters) || {};
+    const ok = Number((c.passesOk && c.passesOk[playerId]) || 0);
+    const fail = Number((c.passesFail && c.passesFail[playerId]) || 0);
+    const card = container.querySelector(`.pass-player-card[data-player-card="${playerId}"]`);
+    if (!card) return;
+
+    const okCountEl = card.querySelector('[data-count-for="passesOk"]');
+    const failCountEl = card.querySelector('[data-count-for="passesFail"]');
+    const pctEl = card.querySelector('[data-player-pass-pct]');
+    const okMinusBtn = card.querySelector('[data-pass-key="passesOk"][data-pass-delta="-1"]');
+    const failMinusBtn = card.querySelector('[data-pass-key="passesFail"][data-pass-delta="-1"]');
+
+    if (okCountEl) okCountEl.textContent = String(ok);
+    if (failCountEl) failCountEl.textContent = String(fail);
+    if (pctEl) pctEl.textContent = formatPassPct(ok, fail);
+    if (okMinusBtn) okMinusBtn.disabled = ok <= 0;
+    if (failMinusBtn) failMinusBtn.disabled = fail <= 0;
+  }
+
+  function updatePassesBannerDom(container, match) {
+    const totals = computePassTotals(match);
+    const okEl = container.querySelector('#passes-sum-ok');
+    const failEl = container.querySelector('#passes-sum-fail');
+    const pctEl = container.querySelector('#passes-sum-pct');
+    const undoBtn = container.querySelector('#btn-passes-undo');
+    const undoLabel = container.querySelector('#passes-undo-label');
+    if (okEl) okEl.textContent = `${totals.ok} OK`;
+    if (failEl) failEl.textContent = `${totals.fail} Fall.`;
+    if (pctEl) pctEl.textContent = totals.total > 0 ? `${totals.pct} acierto` : 'Sin pases aún';
+    if (undoBtn) {
+      const empty = passesUndoStack.length === 0;
+      undoBtn.disabled = empty;
+      if (empty) {
+        undoBtn.setAttribute('disabled', '');
+      } else {
+        undoBtn.removeAttribute('disabled');
+      }
+      const text = passesUndoStack.length ? `↶ Deshacer (${passesUndoStack.length})` : '↶ Deshacer';
+      if (undoLabel) {
+        undoLabel.textContent = text;
+      } else {
+        undoBtn.textContent = text;
+      }
+    }
+  }
+
+  function renderPassesEditorView(container, match) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const { settings } = global.FutsalState.state;
+    const players = getPassEditorPlayers(match);
+    const c = (match.liveState && match.liveState.counters) || {};
+    const totals = computePassTotals(match);
+    const isAway = global.FutsalState.isMatchAway(match);
+    const ourLabel = formatTeamStripLabel(settings.teamName);
+    const oppLabel = formatTeamStripLabel(match.opponentName);
+    const matchupText = isAway
+      ? `${oppLabel} ${match.liveState.opponentScore || 0}:${match.liveState.teamScore || 0} ${ourLabel}`
+      : `${ourLabel} ${match.liveState.teamScore || 0}:${match.liveState.opponentScore || 0} ${oppLabel}`;
+
+    container.innerHTML = `
+      <div class="page-shell passes-editor-shell">
+        <div class="card passes-hero-bar">
+          <div class="passes-hero-top">
+            <div class="passes-hero-title-wrap">
+              <h2 class="passes-hero-title">🎯 Pases · ${escapeHtml(match.title)} <span class="passes-hero-score">(${escapeHtml(matchupText)})</span></h2>
+              <div class="passes-hero-sub">Pulsa mientras ves el vídeo · se guarda automáticamente en cada toque</div>
+            </div>
+            <div class="passes-hero-actions">
+              <button type="button" id="btn-passes-undo" class="btn btn-sm passes-undo-btn" ${passesUndoStack.length === 0 ? 'disabled' : ''}>
+                <span id="passes-undo-label">${passesUndoStack.length ? `↶ Deshacer (${passesUndoStack.length})` : '↶ Deshacer'}</span>
+              </button>
+              <button type="button" id="btn-passes-save-top" class="btn btn-sm btn-success passes-save-btn" data-passes-save>💾 Guardar y volver</button>
+            </div>
+          </div>
+          <div class="passes-totals-bar" id="passes-total-banner">
+            <span class="passes-total-label">Total del partido:</span>
+            <span class="passes-total-pill is-ok" id="passes-sum-ok">${totals.ok} OK</span>
+            <span class="passes-total-pill is-fail" id="passes-sum-fail">${totals.fail} Fall.</span>
+            <span class="passes-total-pill is-pct" id="passes-sum-pct">${totals.total > 0 ? `${totals.pct} acierto` : 'Sin pases aún'}</span>
+          </div>
+        </div>
+
+        ${
+          players.length === 0
+            ? '<div class="card"><p class="empty-state-msg">Este partido no tiene jugadores convocados.</p></div>'
+            : `<div class="passes-editor-grid">
+                ${players
+                  .map((p) => {
+                    const ok = Number((c.passesOk && c.passesOk[p.id]) || 0);
+                    const fail = Number((c.passesFail && c.passesFail[p.id]) || 0);
+                    const pct = formatPassPct(ok, fail);
+                    const isGk = String(p.position || '').toLowerCase().includes('portero');
+                    return `
+                      <div class="pass-player-card" data-player-card="${p.id}">
+                        <div class="pass-card-head">
+                          <span class="pass-card-num ${isGk ? 'is-gk' : ''}">${escapeHtml(p.number)}</span>
+                          <div class="pass-card-info">
+                            <span class="pass-card-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
+                            ${p.position ? `<span class="pass-card-pos">${escapeHtml(p.position)}</span>` : ''}
+                          </div>
+                          <span class="pass-card-pct" data-player-pass-pct title="Precisión de pase">${pct}</span>
+                        </div>
+                        <div class="pass-controls-stack">
+                          <div class="pass-control-row is-ok">
+                            <span class="pass-count-badge" data-count-for="passesOk">${ok}</span>
+                            <button type="button" class="btn pass-step-minus" data-player-id="${p.id}" data-pass-key="passesOk" data-pass-delta="-1" title="Restar 1 pase acertado" aria-label="Restar 1 pase acertado a ${escapeHtml(p.name)}" ${ok <= 0 ? 'disabled' : ''}>−1</button>
+                            <button type="button" class="btn pass-step-plus is-ok" data-player-id="${p.id}" data-pass-key="passesOk" data-pass-delta="1">+1 OK</button>
+                          </div>
+                          <div class="pass-control-row is-fail">
+                            <span class="pass-count-badge" data-count-for="passesFail">${fail}</span>
+                            <button type="button" class="btn pass-step-minus" data-player-id="${p.id}" data-pass-key="passesFail" data-pass-delta="-1" title="Restar 1 pase fallado" aria-label="Restar 1 pase fallado a ${escapeHtml(p.name)}" ${fail <= 0 ? 'disabled' : ''}>−1</button>
+                            <button type="button" class="btn pass-step-plus is-fail" data-player-id="${p.id}" data-pass-key="passesFail" data-pass-delta="1">+1 Fall.</button>
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+              <div class="passes-footer-actions">
+                <button type="button" id="btn-passes-save-bottom" class="btn btn-success passes-save-btn-lg" data-passes-save>💾 Guardar y volver</button>
+              </div>`
+        }
+      </div>
+    `;
+
+    bindPassesEditorEvents(container, match);
+  }
+
+  function bindPassesEditorEvents(container, match) {
+    const { vibrateTap, showToast } = global.FutsalUIKit;
+
+    container.querySelectorAll('[data-passes-save]').forEach((saveBtn) => {
+      saveBtn.addEventListener('click', () => {
+        passesMatchId = null;
+        passesUndoStack = [];
+        global.FutsalState.notify('matches');
+        container.scrollTop = 0;
+        showToast('Pases guardados');
+      });
+    });
+
+    const undoBtn = container.querySelector('#btn-passes-undo');
+    if (undoBtn) {
+      let undoBusy = false;
+      undoBtn.addEventListener('click', async () => {
+        if (undoBusy) return;
+        const last = passesUndoStack.pop();
+        if (!last) return;
+        undoBusy = true;
+        try {
+          vibrateTap(10);
+          await global.FutsalState.adjustMatchCounter(match.id, last.key, last.playerId, -last.delta, { silent: true });
+          updatePassCardDom(container, match, last.playerId);
+          updatePassesBannerDom(container, match);
+          showToast('Último pase deshecho');
+        } finally {
+          undoBusy = false;
+        }
+      });
+    }
+
+    container.querySelectorAll('[data-pass-key]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const playerId = btn.dataset.playerId;
+        const key = btn.dataset.passKey;
+        const delta = Number(btn.dataset.passDelta || 0);
+        if (!playerId || !key || !delta) return;
+
+        const c = (match.liveState && match.liveState.counters) || {};
+        const prev = Number((c[key] && c[key][playerId]) || 0);
+        const next = await global.FutsalState.adjustMatchCounter(match.id, key, playerId, delta, { silent: true });
+        if (next === null || next === prev) return;
+
+        vibrateTap(delta > 0 ? 15 : 8);
+        passesUndoStack.push({ playerId, key, delta: next - prev });
+        if (passesUndoStack.length > 60) passesUndoStack.shift();
+
+        updatePassCardDom(container, match, playerId);
+        updatePassesBannerDom(container, match);
       });
     });
   }
