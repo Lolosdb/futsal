@@ -250,6 +250,10 @@
   }
 
   async function init() {
+    Object.keys(undoStacksByMatch).forEach((k) => delete undoStacksByMatch[k]);
+    state.pinnedPlayerId = null;
+    state.subEnteringId = null;
+    state.multiSubMode = false;
     await global.FutsalDB.openDB();
     const [settingsList, players, matches] = await Promise.all([
       global.FutsalDB.getAll('settings'),
@@ -657,20 +661,183 @@
     notify('activeMatch');
   }
 
+  const EVENT_BASE_LABELS = {
+    goal: 'Gol',
+    goal_conceded: 'Gol encajado',
+    shot_on: 'Tiro a puerta',
+    shot_off: 'Tiro fuera',
+    dribble_ok: 'Regate con éxito',
+    dribble_fail: 'Regate fallado',
+    recovery: 'Recuperación',
+    save: 'Parada',
+    card_yellow: 'Tarjeta amarilla',
+    card_red: 'Tarjeta roja',
+    sub: 'Sustitución',
+    corner_for: 'Córner a favor',
+    corner_against: 'Córner en contra',
+    foul_for: 'Falta a favor',
+    foul_against: 'Falta en contra',
+    timeout: 'Tiempo muerto'
+  };
+
+  const QUICK_COUNTER_LABELS = {
+    passesOk: 'Pase acertado',
+    passesFail: 'Pase fallado',
+    turnovers: 'Pérdida',
+    recoveries: 'Recuperación',
+    saves: 'Parada'
+  };
+
+  function buildEventLabel(ev) {
+    if (!ev) return '';
+    if (ev.type === 'sub') {
+      const inP = ev.playerInId ? getPlayerById(ev.playerInId) : null;
+      const outP = ev.playerOutId ? getPlayerById(ev.playerOutId) : null;
+      if (inP && outP) return `Cambio ${inP.number} ↔ ${outP.number}`;
+      if (inP) return `Entra ${inP.number} ${inP.name}`;
+      return 'Sustitución';
+    }
+    if (ev.type === 'timeout') {
+      if (ev.note && /^TM:\s*/i.test(ev.note)) {
+        return `Tiempo muerto (${ev.note.replace(/^TM:\s*/i, '').trim()})`;
+      }
+      return 'Tiempo muerto';
+    }
+    const base = EVENT_BASE_LABELS[ev.type] || ev.type;
+    if (ev.type === 'goal') {
+      const scorer = ev.playerId ? getPlayerById(ev.playerId) : null;
+      const assist = ev.assistPlayerId ? getPlayerById(ev.assistPlayerId) : null;
+      let label = scorer ? `${base} (${scorer.number})` : base;
+      if (assist) label += ` (+ ${assist.number})`;
+      return label;
+    }
+    if (ev.playerId) {
+      const p = getPlayerById(ev.playerId);
+      if (p) {
+        if (ev.type === 'foul_for' || ev.type === 'foul_against') {
+          return `${base} (${p.number} ${p.name})`;
+        }
+        return `${base} (${p.number})`;
+      }
+    }
+    return base;
+  }
+
+  function stripHashFromNumber(str) {
+    return String(str || '').replace(/#(?=\d)/g, '');
+  }
+
+  function formatPlayerTag(player) {
+    if (!player) return null;
+    const num = player.number !== undefined && player.number !== null && player.number !== '' ? String(player.number) : '';
+    const name = player.name || '';
+    return [num, name].filter(Boolean).join(' ') || null;
+  }
+
+  function resolveEventActionParts(ev) {
+    if (!ev) return { actionTitle: null, playerText: null };
+    if (ev.type === 'sub') {
+      const inP = ev.playerInId ? getPlayerById(ev.playerInId) : null;
+      const outP = ev.playerOutId ? getPlayerById(ev.playerOutId) : null;
+      if (ev.playerInId && ev.playerOutId) {
+        const inTag = formatPlayerTag(inP);
+        const outTag = formatPlayerTag(outP);
+        return {
+          actionTitle: 'Cambio',
+          playerText: inTag && outTag ? `${inTag} ↔ ${outTag}` : (inTag || outTag || 'Equipo')
+        };
+      }
+      if (ev.playerInId) {
+        return {
+          actionTitle: 'Entra a pista',
+          playerText: formatPlayerTag(inP) || 'Equipo'
+        };
+      }
+      return {
+        actionTitle: EVENT_BASE_LABELS.sub || 'Sustitución',
+        playerText: 'Equipo'
+      };
+    }
+    if (ev.type === 'timeout') {
+      const cleanedNote = ev.note ? ev.note.replace(/^TM:\s*/i, '').trim() : '';
+      return {
+        actionTitle: EVENT_BASE_LABELS.timeout || 'Tiempo muerto',
+        playerText: cleanedNote || 'Equipo'
+      };
+    }
+    const actionTitle = EVENT_BASE_LABELS[ev.type] || ev.type || null;
+    if (ev.playerId) {
+      const p = getPlayerById(ev.playerId);
+      if (p) {
+        let playerText = formatPlayerTag(p);
+        if (ev.type === 'goal' && ev.assistPlayerId) {
+          const assist = getPlayerById(ev.assistPlayerId);
+          if (assist) {
+            playerText = `${playerText} (+ ${assist.number})`;
+          }
+        }
+        return { actionTitle, playerText };
+      }
+    }
+    let fallbackPlayerText = 'Equipo';
+    if (ev.type === 'corner_for') {
+      fallbackPlayerText = 'Nuestro equipo';
+    } else if (ev.type === 'corner_against') {
+      fallbackPlayerText = 'Rival';
+    } else if (ev.type === 'foul_for' || ev.type === 'foul_against') {
+      fallbackPlayerText = 'Sin jugador';
+    }
+    return { actionTitle, playerText: fallbackPlayerText };
+  }
+
   function getUndoCount(matchId) {
     const stack = undoStacksByMatch[matchId];
     return Array.isArray(stack) ? stack.length : 0;
   }
 
-  function pushUndo(match, label, addedEventId) {
+  function getLastActionInfo(matchId) {
+    if (!matchId) {
+      return { label: null, actionTitle: null, playerText: null, canUndo: false, count: 0 };
+    }
+    const stack = undoStacksByMatch[matchId];
+    if (Array.isArray(stack) && stack.length > 0) {
+      const peek = stack[stack.length - 1];
+      return {
+        label: peek && peek.label ? stripHashFromNumber(peek.label) : null,
+        actionTitle: peek && (peek.actionTitle || peek.label) ? stripHashFromNumber(peek.actionTitle || peek.label) : null,
+        playerText: peek && peek.playerText ? stripHashFromNumber(peek.playerText) : null,
+        canUndo: true,
+        count: stack.length
+      };
+    }
+    const events = getMatchEvents(matchId);
+    if (Array.isArray(events) && events.length > 0) {
+      const lastEv = events[events.length - 1];
+      const parts = resolveEventActionParts(lastEv);
+      const rawLabel = (lastEv && (lastEv.label || buildEventLabel(lastEv) || lastEv.type)) || null;
+      return {
+        label: rawLabel ? stripHashFromNumber(rawLabel) : null,
+        actionTitle: parts.actionTitle ? stripHashFromNumber(parts.actionTitle) : null,
+        playerText: parts.playerText ? stripHashFromNumber(parts.playerText) : null,
+        canUndo: false,
+        count: 0
+      };
+    }
+    return { label: null, actionTitle: null, playerText: null, canUndo: false, count: 0 };
+  }
+
+  function pushUndo(match, label, addedEventId, meta) {
     const liveCopy = clone(match.liveState);
     delete liveCopy.undoStack;
     if (!Array.isArray(undoStacksByMatch[match.id])) {
       undoStacksByMatch[match.id] = [];
     }
+    const metaObj = meta && typeof meta === 'object' ? meta : {};
     const stack = undoStacksByMatch[match.id];
     stack.push({
       label,
+      actionTitle: metaObj.actionTitle || label || null,
+      playerText: metaObj.playerText || null,
       status: match.status,
       liveState: liveCopy,
       addedEventId: addedEventId || null
@@ -749,7 +916,13 @@
     const match = getActiveMatch();
     if (!match) return;
     consolidateRunningPlayerTimes(match, Date.now());
-    pushUndo(match, 'Reinicio reloj', null);
+    const halfText = match.liveState && match.liveState.clock && match.liveState.clock.half === 2
+      ? '2.ª Parte'
+      : '1.ª Parte';
+    pushUndo(match, 'Reinicio reloj', null, {
+      actionTitle: 'Reinicio reloj',
+      playerText: halfText
+    });
     const live = match.liveState;
     const clock = live.clock;
     clock.running = false;
@@ -800,7 +973,17 @@
     if (match.status === newStatus) return;
 
     await pauseClockIfRunning(match);
-    pushUndo(match, 'Cambio fase', null);
+    const phaseLabels = {
+      pre: 'Previa',
+      half1: '1.ª Parte',
+      halftime: 'Descanso',
+      half2: '2.ª Parte',
+      finished: 'Final'
+    };
+    pushUndo(match, 'Cambio fase', null, {
+      actionTitle: 'Cambio fase',
+      playerText: phaseLabels[newStatus] || newStatus
+    });
 
     const live = match.liveState;
     const clock = live.clock;
@@ -891,7 +1074,10 @@
     clock.lastStartedAt = null;
 
     if (match.status === 'pre' || match.status === 'half1') {
-      pushUndo(match, 'Fin 1.ª Parte → Descanso', null);
+      pushUndo(match, 'Fin 1.ª Parte → Descanso', null, {
+        actionTitle: 'Fin 1.ª Parte',
+        playerText: 'Descanso'
+      });
       live.half1RemainingMs = 0;
       match.status = 'halftime';
       clock.half = 2;
@@ -1017,7 +1203,16 @@
   async function recordQuickCounter(counterKey, playerId, label) {
     const match = getActiveMatch();
     if (!match) return null;
-    pushUndo(match, label, null);
+    const base = QUICK_COUNTER_LABELS[counterKey] || counterKey;
+    const p = playerId ? getPlayerById(playerId) : null;
+    let cleanLabel = typeof label === 'string' ? stripHashFromNumber(label.trim()) : '';
+    if (!cleanLabel) {
+      cleanLabel = p ? `${base} (${p.number})` : base;
+    }
+    pushUndo(match, cleanLabel, null, {
+      actionTitle: base,
+      playerText: formatPlayerTag(p) || 'Equipo'
+    });
     ensureMatchStartedOnAction(match, true);
     const counters = match.liveState.counters;
     if (!counters[counterKey]) counters[counterKey] = {};
@@ -1096,7 +1291,28 @@
       createdAt: Date.now()
     };
 
-    pushUndo(match, payload.label || payload.type, ev.id);
+    let actionLabel = typeof payload.label === 'string' ? stripHashFromNumber(payload.label.trim()) : '';
+    if (!actionLabel) {
+      actionLabel = buildEventLabel(ev);
+    } else {
+      if (
+        payload.playerId &&
+        (payload.type === 'card_yellow' || payload.type === 'card_red' || payload.type === 'save') &&
+        !/\(\d+\)$/.test(actionLabel)
+      ) {
+        const p = getPlayerById(payload.playerId);
+        if (p) actionLabel = `${actionLabel} (${p.number})`;
+      }
+      if (payload.type === 'goal' && payload.assistPlayerId && !actionLabel.includes('(+ ')) {
+        const assist = getPlayerById(payload.assistPlayerId);
+        if (assist) {
+          actionLabel = `${actionLabel} (+ ${assist.number})`;
+        }
+      }
+    }
+    ev.label = actionLabel;
+
+    pushUndo(match, actionLabel, ev.id, resolveEventActionParts(ev));
     ensureMatchStartedOnAction(match, payload.type !== 'timeout');
 
     let penaltyReleasedByGoal = false;
@@ -1194,6 +1410,22 @@
     const ev = events.find((e) => e.id === eventId);
     if (!ev) return;
     ev.playerId = playerId;
+    const p = playerId ? getPlayerById(playerId) : null;
+    if (p) {
+      const baseLabel = EVENT_BASE_LABELS[ev.type] || ev.label || ev.type;
+      const enrichedLabel = `${baseLabel} (${p.number} ${p.name})`;
+      ev.label = enrichedLabel;
+      const parts = resolveEventActionParts(ev);
+      const stack = undoStacksByMatch[match.id];
+      if (Array.isArray(stack) && stack.length > 0) {
+        const top = stack[stack.length - 1];
+        if (top && top.addedEventId === eventId) {
+          top.label = enrichedLabel;
+          top.actionTitle = parts.actionTitle;
+          top.playerText = parts.playerText;
+        }
+      }
+    }
     await global.FutsalDB.put('events', ev);
     notify('event');
   }
@@ -1213,6 +1445,10 @@
       return false;
     }
 
+    const inP = getPlayerById(benchPlayerId);
+    const outP = getPlayerById(courtPlayerId);
+    const subLabel = inP && outP ? `Cambio ${inP.number} ↔ ${outP.number}` : 'Sustitución';
+
     const clock = live.clock;
     consolidateRunningPlayerTimes(match, Date.now());
     const ev = {
@@ -1225,11 +1461,12 @@
       playerId: benchPlayerId,
       playerInId: benchPlayerId,
       playerOutId: courtPlayerId,
+      label: subLabel,
       note: courtIdx === 0 ? 'Cambio en portería' : '',
       createdAt: Date.now()
     };
 
-    pushUndo(match, 'Sustitución', ev.id);
+    pushUndo(match, subLabel, ev.id, resolveEventActionParts(ev));
     ensureMatchStartedOnAction(match, false);
 
     const times = ensurePlayerTimes(live);
@@ -1278,6 +1515,9 @@
       return false;
     }
 
+    const inP = getPlayerById(benchPlayerId);
+    const enterLabel = inP ? `Entra ${inP.number} ${inP.name}` : 'Entrada a pista';
+
     const now = Date.now();
     consolidateRunningPlayerTimes(match, now);
     const clock = live.clock;
@@ -1291,11 +1531,12 @@
       playerId: benchPlayerId,
       playerInId: benchPlayerId,
       playerOutId: null,
+      label: enterLabel,
       note: 'Completa quinteto',
       createdAt: now
     };
 
-    pushUndo(match, 'Entrada a pista', ev.id);
+    pushUndo(match, enterLabel, ev.id, resolveEventActionParts(ev));
     ensureMatchStartedOnAction(match, false);
 
     const times = ensurePlayerTimes(live);
@@ -1342,8 +1583,14 @@
       return;
     }
 
+    const gkP = getPlayerById(playerId);
+    const gkLabel = gkP ? `Portero ${gkP.number} ${gkP.name}` : 'Cambio de portero en pista';
+
     consolidateRunningPlayerTimes(match, Date.now());
-    pushUndo(match, 'Cambio de portero en pista', null);
+    pushUndo(match, gkLabel, null, {
+      actionTitle: 'Portero en pista',
+      playerText: formatPlayerTag(gkP) || 'Equipo'
+    });
     const prevGk = live.onCourtIds[0];
     live.onCourtIds[0] = playerId;
     live.onCourtIds[idx] = prevGk;
@@ -1476,6 +1723,7 @@
     const ev = list.find((e) => e.id === eventId);
     if (!ev) return;
     Object.assign(ev, patch);
+    ev.label = buildEventLabel(ev);
     await global.FutsalDB.put('events', ev);
     await recalculateMatchFromEvents(matchId);
     notify('timeline');
@@ -1519,6 +1767,7 @@
     getActiveMatch,
     getMatchEvents,
     getPlayerById,
+    stripHashFromNumber,
     getPlayerStatus,
     getActiveHalfForDisplay,
     getPlayerCardCount,
@@ -1542,6 +1791,7 @@
     deleteMatch,
     setActiveMatch,
     getUndoCount,
+    getLastActionInfo,
     startClock,
     pauseClock,
     toggleClock,

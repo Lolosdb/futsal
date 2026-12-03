@@ -199,7 +199,7 @@
   }
 
   async function openBackupModal() {
-    const { openModal, closeModal, showToast } = global.FutsalUIKit;
+    const { openModal, openConfirmModal, closeModal, showToast } = global.FutsalUIKit;
     const offlineInfo = await getOfflineStatusInfo();
     const statusCls =
       offlineInfo.cls === 'ready' || offlineInfo.cls === 'offline'
@@ -258,16 +258,35 @@
       try {
         const text = await file.text();
         const data = JSON.parse(text);
-        if (!confirm('Al importar se reemplazarán los datos actuales por los del archivo. ¿Continuar?')) {
-          return;
+        if (!data || data.app !== 'FutsalLive') {
+          throw new Error('El archivo JSON no corresponde a una copia válida de FutsalLive.');
         }
-        await global.FutsalDB.importAll(data);
-        localStorage.removeItem('futsal_active_match_id');
-        closeModal();
-        showToast('Copia restaurada. Recargando...');
-        setTimeout(() => location.reload(), 600);
+        const playerCount = Array.isArray(data.players) ? data.players.length : 0;
+        const matchCount = Array.isArray(data.matches) ? data.matches.length : 0;
+        openConfirmModal({
+          title: '¿Restaurar copia de seguridad?',
+          message: `Se reemplazarán los datos actuales por "${file.name}" (${matchCount} partidos y ${playerCount} jugadores).`,
+          confirmText: 'Sí, restaurar',
+          confirmClass: 'btn-primary',
+          onConfirm: async () => {
+            try {
+              await global.FutsalDB.importAll(data);
+              localStorage.removeItem('futsal_active_match_id');
+              if (global.FutsalUIMatches && typeof global.FutsalUIMatches.openListView === 'function') {
+                global.FutsalUIMatches.openListView();
+              }
+              if (global.FutsalUISquad && typeof global.FutsalUISquad.openListView === 'function') {
+                global.FutsalUISquad.openListView();
+              }
+              await global.FutsalState.init();
+              showToast('Copia restaurada correctamente');
+            } catch (importErr) {
+              showToast('Error al importar JSON: ' + importErr.message);
+            }
+          }
+        });
       } catch (err) {
-        alert('Error al importar JSON: ' + err.message);
+        showToast('Error al importar JSON: ' + err.message);
       } finally {
         e.target.value = '';
       }

@@ -10,8 +10,8 @@
   --bg-surface-muted: #EEF2F7;
   --bg-header: #0F172A;
   --bg-header-soft: #1E293B;
-  --bg-live-canvas-start: #111C30;
-  --bg-live-canvas-end: #1A2B47;
+  --bg-live-canvas-start: #0B1324;
+  --bg-live-canvas-end: #13203B;
 
   --text-main: #0F172A;
   --text-secondary: #334155;
@@ -56,17 +56,17 @@
   --sem-info-border: #BAE6FD;
   --sem-info-text: #075985;
 
-  /* Zonas diferenciadas en Partido en Vivo */
-  --zone-attack-bg: #F0FDF6;
-  --zone-attack-border: #86EFAC;
-  --zone-attack-title: #166534;
+  /* Zonas diferenciadas en Partido en Vivo (superficies tácticas limpias y nítidas) */
+  --zone-attack-bg: #F3FBF7;
+  --zone-attack-border: #A7F3D0;
+  --zone-attack-title: #065F46;
 
-  --zone-defense-bg: #FEF2F2;
-  --zone-defense-border: #FCA5A5;
+  --zone-defense-bg: #FEF7F7;
+  --zone-defense-border: #FECACA;
   --zone-defense-title: #991B1B;
 
-  --zone-common-bg: #EFF6FF;
-  --zone-common-border: #93C5FD;
+  --zone-common-bg: #F4F7FF;
+  --zone-common-border: #BFDBFE;
   --zone-common-title: #1E40AF;
 
   /* Alias semánticos de compatibilidad */

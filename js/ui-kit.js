@@ -4,14 +4,18 @@
   const PRESET_COLORS = [
     { name: 'Blanco', hex: '#FFFFFF' },
     { name: 'Negro', hex: '#111827' },
+    { name: 'Gris', hex: '#64748B' },
     { name: 'Rojo', hex: '#DC2626' },
+    { name: 'Granate', hex: '#881337' },
     { name: 'Azul', hex: '#2563EB' },
     { name: 'Azul Marino', hex: '#1E3A8A' },
+    { name: 'Celeste', hex: '#0EA5E9' },
     { name: 'Verde', hex: '#16A34A' },
+    { name: 'Verde Lima', hex: '#84CC16' },
     { name: 'Amarillo', hex: '#FACC15' },
     { name: 'Naranja', hex: '#F97316' },
     { name: 'Morado', hex: '#7C3AED' },
-    { name: 'Celeste', hex: '#0EA5E9' }
+    { name: 'Fucsia', hex: '#EC4899' }
   ];
 
   function isDarkHex(hex) {
@@ -48,7 +52,7 @@
     const opts = options || {};
     const isGk = Boolean(opts.isGoalkeeper);
     const shirt = isGk ? (opts.gkShirtColor || '#FACC15') : (opts.shirtColor || '#111827');
-    const numColor = isGk ? (opts.gkNumberColor || '#111827') : (opts.numberColor || '#F5C542');
+    const numColor = isGk ? (opts.gkNumberColor || '#111827') : (opts.numberColor || '#C9A449');
     const outlineColor = isGk ? '#111827' : '#0B1120';
     const cls = opts.extraClass ? 'jersey-svg ' + opts.extraClass : 'jersey-svg';
     const numStr = String(number === null || number === undefined ? '' : number);
@@ -64,6 +68,40 @@
               font-weight="900" font-size="${fontSize}" letter-spacing="${numStr.length >= 2 ? '-0.6' : '0'}">${escapeHtml(numStr)}</text>
       </svg>
     `;
+  }
+
+  function getKitJerseyOptions(settings) {
+    const rawColor = String((settings && settings.shirtColor) || '#111827').trim();
+    let hex = rawColor.replace('#', '');
+    if (hex.length === 3) {
+      hex = hex
+        .split('')
+        .map((c) => c + c)
+        .join('');
+    }
+
+    let r = 17;
+    let g = 24;
+    let b = 39;
+    let valid = false;
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      r = parseInt(hex.slice(0, 2), 16);
+      g = parseInt(hex.slice(2, 4), 16);
+      b = parseInt(hex.slice(4, 6), 16);
+      valid = true;
+    }
+
+    const shirtColor = valid ? `#${hex.toUpperCase()}` : '#111827';
+    const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
+    const isLightShirt = luminance >= 140;
+    const isYellowish = r >= 200 && g >= 170 && b <= 120;
+
+    return {
+      shirtColor,
+      numberColor: isLightShirt ? '#0F172A' : '#C9A449',
+      gkShirtColor: isLightShirt || isYellowish ? '#0EA5E9' : '#FACC15',
+      gkNumberColor: isLightShirt || isYellowish ? '#FFFFFF' : '#111827'
+    };
   }
 
   function escapeHtml(str) {
@@ -158,6 +196,7 @@
     PRESET_COLORS,
     renderKitSVG,
     renderJerseySVG,
+    getKitJerseyOptions,
     getTeamAcronym,
     escapeHtml,
     showToast,

@@ -2,24 +2,53 @@
   'use strict';
 
   let scopeMode = 'season'; // 'season' | 'match'
-  let sectionMode = 'all'; // 'all' | 'general' | 'players'
   let playerTab = 'summary'; // 'summary' | 'attack' | 'passing' | 'defense' | 'all'
   let sortKey = 'number';
   let sortDir = 'asc'; // 'asc' | 'desc'
   let selectedMatchId = null;
   let returnView = null; // 'matches' | 'live' | null
+  let pendingScrollTarget = null; // 'players' | null
+
+  function getStatsIconSvg(kind) {
+    const attrs = 'width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    if (kind === 'chart') {
+      return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>`;
+    }
+    if (kind === 'history') {
+      return `<svg ${attrs}><path d="M12 8v4l3 3"></path><circle cx="12" cy="12" r="9"></circle></svg>`;
+    }
+    if (kind === 'download') {
+      return `<svg ${attrs}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+    }
+    if (kind === 'goal') {
+      return `<svg ${attrs}><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3"></circle></svg>`;
+    }
+    if (kind === 'assist') {
+      return `<svg ${attrs}><path d="M7 17L17 7"></path><polyline points="8 7 17 7 17 16"></polyline></svg>`;
+    }
+    if (kind === 'clock') {
+      return `<svg ${attrs}><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2.5 1.5"></path><path d="M9 2h6"></path></svg>`;
+    }
+    if (kind === 'shield') {
+      return `<svg ${attrs}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
+    }
+    if (kind === 'pass') {
+      return `<svg ${attrs}><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>`;
+    }
+    return '';
+  }
 
   function openMatchStats(matchId, section, fromView) {
     scopeMode = 'match';
     selectedMatchId = matchId || null;
-    sectionMode = section || 'all';
+    pendingScrollTarget = section === 'players' ? 'players' : null;
     returnView = fromView || null;
     global.FutsalState.setView('stats');
   }
 
   function resetNavigationState() {
     scopeMode = 'season';
-    sectionMode = 'all';
+    pendingScrollTarget = null;
     returnView = null;
   }
 
@@ -29,6 +58,7 @@
   }
 
   function pct(part, total) {
+    if (!total) return '—';
     return pctNum(part, total) + '%';
   }
 
@@ -336,9 +366,9 @@
   function getSortValue(r, key) {
     if (key === 'number') return Number(r.player.number || 999);
     if (key === 'name') return String(r.player.name || '').toLowerCase();
-    if (key === 'passPct') return pctNum(r.passesOk, r.passesOk + r.passesFail);
-    if (key === 'shotPct') return pctNum(r.shotsOn, r.shotsOn + r.shotsOff);
-    if (key === 'dribblePct') return pctNum(r.dribbleOk, r.dribbleOk + r.dribbleFail);
+    if (key === 'passPct') return r.passesOk + r.passesFail > 0 ? pctNum(r.passesOk, r.passesOk + r.passesFail) : -1;
+    if (key === 'shotPct') return r.shotsOn + r.shotsOff > 0 ? pctNum(r.shotsOn, r.shotsOn + r.shotsOff) : -1;
+    if (key === 'dribblePct') return r.dribbleOk + r.dribbleFail > 0 ? pctNum(r.dribbleOk, r.dribbleOk + r.dribbleFail) : -1;
     if (key === 'cards') return r.yellow + r.red * 3;
     return Number(r[key] || 0);
   }
@@ -390,7 +420,8 @@
       pickLeader(rows, (r) => r.passesOk, (r) => pctNum(r.passesOk, r.passesOk + r.passesFail));
 
     const fourthLabel =
-      topDefense && topDefense.row.recoveries > 0 ? '🛡️ Más recuperaciones' : '🎯 Más pases OK';
+      topDefense && topDefense.row.recoveries > 0 ? 'Más recuperaciones' : 'Más pases OK';
+    const fourthIcon = topDefense && topDefense.row.recoveries > 0 ? 'shield' : 'pass';
     const fourthVal =
       topDefense && topDefense.row.recoveries > 0
         ? `${topDefense.row.recoveries} rec.`
@@ -400,30 +431,36 @@
 
     const items = [
       {
-        title: '⚽ Máximo goleador',
+        icon: 'goal',
+        title: 'Máximo goleador',
         accent: 'is-blue',
         leader: topScorer,
         statText: topScorer ? `${topScorer.val} ${topScorer.val === 1 ? 'gol' : 'goles'}` : 'Sin goles'
       },
       {
-        title: '🎯 Máximo asistente',
+        icon: 'assist',
+        title: 'Máximo asistente',
         accent: 'is-green',
         leader: topAssist,
-        statText: topAssist ? `${topAssist.val} ${topAssist.val === 1 ? 'asist.' : 'asist.'}` : 'Sin asistencias'
+        statText: topAssist ? `${topAssist.val} asist.` : 'Sin asistencias'
       },
       {
-        title: '⏱️ Más minutos',
+        icon: 'clock',
+        title: 'Más minutos',
         accent: 'is-slate',
         leader: topMinutes,
         statText: topMinutes ? global.FutsalTimer.formatElapsedClock(topMinutes.val) : '00:00'
       },
       {
+        icon: fourthIcon,
         title: fourthLabel,
         accent: 'is-violet',
         leader: topDefense,
         statText: topDefense ? fourthVal : 'Sin datos'
       }
     ];
+
+    const kitOpts = global.FutsalUIKit.getKitJerseyOptions(global.FutsalState.state.settings);
 
     return `
       <div class="stats-leaders-grid">
@@ -434,26 +471,27 @@
             const tag = pl && !pl.deleted ? 'button' : 'div';
             const attrs = pl && !pl.deleted ? `type="button" data-open-stats-player="${pl.id}"` : '';
             return `
-              <${tag} class="stats-leader-card ${item.accent} ${pl && !pl.deleted ? 'is-clickable' : ''}" ${attrs}>
-                <div class="stats-leader-title">${item.title}</div>
+              <${tag} class="stats-leader-card ${pl && !pl.deleted ? 'is-clickable' : ''}" ${attrs}>
+                <div class="stats-leader-head">
+                  <span class="stats-leader-badge ${item.accent}">${getStatsIconSvg(item.icon)}</span>
+                  <span class="stats-leader-title">${item.title}</span>
+                </div>
                 <div class="stats-leader-body">
                   ${
                     pl
                       ? `<span class="stats-leader-jersey">
                           ${renderJerseySVG(pl.number, {
                             isGoalkeeper: isGk,
-                            shirtColor: '#111827',
-                            numberColor: '#F5C542',
-                            gkShirtColor: '#FACC15',
-                            gkNumberColor: '#111827',
+                            shirtColor: kitOpts.shirtColor,
+                            numberColor: kitOpts.numberColor,
+                            gkShirtColor: kitOpts.gkShirtColor,
+                            gkNumberColor: kitOpts.gkNumberColor,
                             extraClass: 'jersey-svg-mini'
                           })}
                         </span>
-                        <div class="stats-leader-info">
-                          <div class="stats-leader-name">${escapeHtml(pl.name)}</div>
-                          <div class="stats-leader-val">${item.statText}</div>
-                        </div>`
-                      : `<div class="stats-leader-empty">${item.statText}</div>`
+                        <span class="stats-leader-name">${escapeHtml(pl.name)}</span>
+                        <span class="stats-leader-pill ${item.accent}">${item.statText}</span>`
+                      : `<span class="stats-leader-empty">${item.statText}</span>`
                   }
                 </div>
               </${tag}>
@@ -547,13 +585,19 @@
     const returnLabel =
       returnView === 'matches' ? 'Partidos' : returnView === 'live' ? 'Partido en Vivo' : '';
 
+    const shotTotal = team.shotsOn + team.shotsOff;
+    const dribTotal = team.dribbleOk + team.dribbleFail;
     const passP = pctNum(team.passesOk, team.passesOk + team.passesFail);
-    const shotP = pctNum(team.shotsOn, team.shotsOn + team.shotsOff);
-    const dribP = pctNum(team.dribbleOk, team.dribbleOk + team.dribbleFail);
+    const shotP = pctNum(team.shotsOn, shotTotal);
+    const dribP = pctNum(team.dribbleOk, dribTotal);
     const ourFouls = team.foulsAgainstH1 + team.foulsAgainstH2;
     const oppFouls = team.foulsForH1 + team.foulsForH2;
-    const foulsPct = pctNum(ourFouls, ourFouls + oppFouls);
-    const cornersPct = pctNum(team.cornersFor, team.cornersFor + team.cornersAgainst);
+    const foulsTotal = ourFouls + oppFouls;
+    const foulsPct = pctNum(ourFouls, foulsTotal);
+    const cornersTotal = team.cornersFor + team.cornersAgainst;
+    const cornersPct = pctNum(team.cornersFor, cornersTotal);
+    const gkTotal = team.saves + team.goalsAgainst;
+    const gkPct = pctNum(team.saves, gkTotal);
     const goalDiff = team.goalsFor - team.goalsAgainst;
 
     // Banner de balance (Temporada o Partido concreto)
@@ -591,8 +635,7 @@
       const lastFive = playedMatchesOrdered.slice(-5);
       const streakHtml =
         lastFive.length > 0
-          ? `<span aria-hidden="true">·</span>
-             <span class="season-streak-wrap">
+          ? `<span class="season-streak-wrap">
                <span class="season-streak-label">Racha</span>
                <span class="season-streak-pills" aria-label="Racha de los últimos ${lastFive.length} partidos">
                  ${lastFive
@@ -615,32 +658,45 @@
       balanceBannerHtml = `
         <div class="card stats-balance-banner">
           <div class="stats-balance-team">
-            <span class="squad-hero-kit">
+            <span class="squad-hero-kit is-club-kit">
               ${renderKitSVG(settings.shirtColor, settings.shortsColor, 'kit-svg-lg')}
             </span>
-            <div>
-              <div class="stats-banner-kicker">Resumen de temporada</div>
-              <div class="stats-banner-title">${escapeHtml(settings.teamName)}</div>
-              <div class="stats-banner-sub">
-                <span>${team.matches} ${team.matches === 1 ? 'partido disputado' : 'partidos disputados'}</span>
+            <div class="stats-banner-meta">
+              <div class="stats-banner-kicker">Resumen de temporada · ${team.matches} ${team.matches === 1 ? 'partido' : 'partidos'}</div>
+              <div class="stats-banner-title-row">
+                <span class="stats-banner-title is-club-name">${escapeHtml(settings.teamName)}</span>
                 ${streakHtml}
               </div>
             </div>
           </div>
 
-          <div class="stats-balance-metrics">
-            <div class="stats-record-pills">
-              <span class="record-pill is-win">${team.wins} V</span>
-              <span class="record-pill is-draw">${team.draws} E</span>
-              <span class="record-pill is-loss">${team.losses} D</span>
+          <div class="stats-b-grid">
+            <div class="stats-b-card">
+              <span class="stats-b-label">Balance</span>
+              <div class="stats-b-val stats-b-record">
+                <span class="is-win">${team.wins}V</span>
+                <span class="b-sep">·</span>
+                <span class="is-draw">${team.draws}E</span>
+                <span class="b-sep">·</span>
+                <span class="is-loss">${team.losses}D</span>
+              </div>
             </div>
-            <div class="stats-goals-hero">
-              <span class="stats-goals-label">Goles F - C</span>
-              <div class="stats-goals-val">
-                <strong>${team.goalsFor} : ${team.goalsAgainst}</strong>
+
+            <div class="stats-b-card">
+              <span class="stats-b-label">Goles F / C</span>
+              <div class="stats-b-val">
+                <span>${team.goalsFor} <small class="b-slash">/</small> ${team.goalsAgainst}</span>
                 <span class="goal-diff-pill ${goalDiff > 0 ? 'is-pos' : goalDiff < 0 ? 'is-neg' : ''}">${goalDiff > 0 ? '+' + goalDiff : goalDiff}</span>
               </div>
-              <span class="stats-goals-splits">1.ª P (${team.goalsForH1}-${team.goalsAgainstH1}) · 2.ª P (${team.goalsForH2}-${team.goalsAgainstH2})</span>
+            </div>
+
+            <div class="stats-b-card">
+              <span class="stats-b-label">Por partes</span>
+              <div class="stats-b-val is-splits">
+                <span>1.ª <strong>${team.goalsForH1}-${team.goalsAgainstH1}</strong></span>
+                <span class="b-sep">·</span>
+                <span>2.ª <strong>${team.goalsForH2}-${team.goalsAgainstH2}</strong></span>
+              </div>
             </div>
           </div>
         </div>
@@ -651,11 +707,11 @@
       const gf = m.liveState.teamScore || 0;
       const ga = m.liveState.opponentScore || 0;
       const leftTeam = isAway
-        ? { name: m.opponentName, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, h1: team.goalsAgainstH1, h2: team.goalsAgainstH2 }
-        : { name: settings.teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, h1: team.goalsForH1, h2: team.goalsForH2 };
+        ? { name: m.opponentName, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, h1: team.goalsAgainstH1, h2: team.goalsAgainstH2, isClub: false }
+        : { name: settings.teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, h1: team.goalsForH1, h2: team.goalsForH2, isClub: true };
       const rightTeam = isAway
-        ? { name: settings.teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, h1: team.goalsForH1, h2: team.goalsForH2 }
-        : { name: m.opponentName, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, h1: team.goalsAgainstH1, h2: team.goalsAgainstH2 };
+        ? { name: settings.teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, h1: team.goalsForH1, h2: team.goalsForH2, isClub: true }
+        : { name: m.opponentName, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, h1: team.goalsAgainstH1, h2: team.goalsAgainstH2, isClub: false };
       const resText =
         m.status === 'pre'
           ? 'PENDIENTE'
@@ -671,8 +727,8 @@
         <div class="card stats-balance-banner is-match-mode">
           <div class="stats-matchup-strip">
             <div class="stats-matchup-side">
-              <span class="squad-hero-kit">${renderKitSVG(leftTeam.shirt, leftTeam.shorts, 'kit-svg-lg')}</span>
-              <span class="stats-matchup-name">${escapeHtml(leftTeam.name)}</span>
+              <span class="squad-hero-kit ${leftTeam.isClub ? 'is-club-kit' : ''}">${renderKitSVG(leftTeam.shirt, leftTeam.shorts, 'kit-svg-lg')}</span>
+              <span class="stats-matchup-name ${leftTeam.isClub ? 'is-club-name' : ''}">${escapeHtml(leftTeam.name)}</span>
             </div>
             <div class="stats-matchup-center">
               <div class="stats-matchup-meta">${escapeHtml(m.title)} (${isAway ? 'Visitante' : 'Local'}) · ${escapeHtml(m.date)}</div>
@@ -683,8 +739,8 @@
               </div>
             </div>
             <div class="stats-matchup-side is-away">
-              <span class="stats-matchup-name">${escapeHtml(rightTeam.name)}</span>
-              <span class="squad-hero-kit">${renderKitSVG(rightTeam.shirt, rightTeam.shorts, 'kit-svg-lg')}</span>
+              <span class="stats-matchup-name ${rightTeam.isClub ? 'is-club-name' : ''}">${escapeHtml(rightTeam.name)}</span>
+              <span class="squad-hero-kit ${rightTeam.isClub ? 'is-club-kit' : ''}">${renderKitSVG(rightTeam.shirt, rightTeam.shorts, 'kit-svg-lg')}</span>
             </div>
           </div>
         </div>
@@ -696,6 +752,28 @@
       return sortDir === 'desc' ? ' ▼' : ' ▲';
     };
 
+    const kitOpts = global.FutsalUIKit.getKitJerseyOptions(settings);
+    const getCellCls = (c, r, text) => {
+      const base = c.cls ? c.cls(r) : '';
+      if (c.key === 'cards') {
+        return [base, r.yellow > 0 || r.red > 0 ? 'val-cards-active' : 'is-zero-cell'].filter(Boolean).join(' ');
+      }
+      const str = String(text);
+      const isZero = str === '0' || str === '—' || str === '00:00';
+      return [base, isZero ? 'is-zero-cell' : ''].filter(Boolean).join(' ');
+    };
+
+    const renderSplitBar = (leftVal, rightVal, leftPct, leftCls) => {
+      if (leftVal + rightVal === 0) {
+        return '<div class="stats-split-track"><span class="stats-split-empty"></span></div>';
+      }
+      const rightPct = Math.max(0, 100 - leftPct);
+      return `<div class="stats-split-track">
+        ${leftPct > 0 ? `<span class="stats-split-fill ${leftCls}" style="width:${leftPct}%;"></span>` : ''}
+        ${rightPct > 0 ? `<span class="stats-split-fill is-opp" style="width:${rightPct}%;"></span>` : ''}
+      </div>`;
+    };
+
     container.innerHTML = `
       <div class="page-shell">
         <!-- Cabecera limpia de Estadísticas -->
@@ -704,7 +782,7 @@
             ${
               returnView
                 ? `<button type="button" id="btn-stats-back" class="btn-back-pill">← Volver a ${returnLabel}</button>`
-                : `<span class="match-card-icon">📊</span>`
+                : `<span class="stats-hero-icon">${getStatsIconSvg('chart')}</span>`
             }
             <div>
               <h2 style="margin:0;">Estadísticas</h2>
@@ -739,25 +817,16 @@
                 : ''
             }
 
-            <div class="stats-seg-control" role="group" aria-label="Sección">
-              <button type="button" class="stats-seg-btn ${sectionMode === 'all' ? 'active' : ''}" data-stats-sec="all">Todo</button>
-              <button type="button" class="stats-seg-btn ${sectionMode === 'general' ? 'active' : ''}" data-stats-sec="general">Generales</button>
-              <button type="button" class="stats-seg-btn ${sectionMode === 'players' ? 'active' : ''}" data-stats-sec="players">Jugadores</button>
-            </div>
-
             ${
               scopeMode === 'season'
-                ? `<button type="button" id="btn-stats-baseline" class="btn btn-sm ${hasBaseline ? 'btn-primary' : ''}" title="Cargar o editar estadísticas acumuladas de jornadas anteriores">📝 Datos previos</button>`
+                ? `<button type="button" id="btn-stats-baseline" class="btn btn-sm btn-stats-sec ${hasBaseline ? 'is-active' : ''}" title="Cargar o editar estadísticas acumuladas de jornadas anteriores">${getStatsIconSvg('history')}<span>Datos previos</span></button>`
                 : ''
             }
 
-            <button type="button" id="btn-stats-export" class="btn btn-sm btn-success" ${matches.length === 0 && !hasBaseline ? 'disabled' : ''}>📥 Exportar</button>
+            <button type="button" id="btn-stats-export" class="btn btn-sm btn-stats-export" ${matches.length === 0 && !hasBaseline ? 'disabled' : ''}>${getStatsIconSvg('download')}<span>Exportar</span></button>
           </div>
         </div>
 
-        ${
-          sectionMode !== 'players'
-            ? `
         ${balanceBannerHtml}
 
         <!-- 6 Tarjetas KPI simétricas (3x2 en tablet, 2x3 en móvil) -->
@@ -770,7 +839,7 @@
               ? `<div class="stats-kpi-card">
                   <div class="stats-kpi-top">
                     <span class="stats-kpi-label">Precisión de pase</span>
-                    <strong class="stats-kpi-big" style="color:var(--text-muted); font-size:1.15rem;">Sin registro</strong>
+                    <strong class="stats-kpi-big is-muted-text">Sin registro</strong>
                   </div>
                   <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:0%;"></span></div>
                   <div class="stats-kpi-foot">Partido en modo Sin pases · ${team.turnovers} pérdidas</div>
@@ -779,16 +848,16 @@
               ? `<div class="stats-kpi-card">
                   <div class="stats-kpi-top">
                     <span class="stats-kpi-label">Precisión de pase</span>
-                    <strong class="stats-kpi-big" style="color:var(--text-muted); font-size:1.15rem;">Sin registro</strong>
+                    <strong class="stats-kpi-big is-muted-text">Sin registro</strong>
                   </div>
                   <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:0%;"></span></div>
                   <div class="stats-kpi-foot">Sin conteo de pases en los ${team.matches} ${team.matches === 1 ? 'partido' : 'partidos'} · ${team.turnovers} pérdidas</div>
                 </div>`
               : `<div class="stats-kpi-card">
                   <div class="stats-kpi-top">
-                    <span class="stats-kpi-label" style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">Precisión de pase${
+                    <span class="stats-kpi-label stats-kpi-label-inline">Precisión de pase${
                       scopeMode === 'season'
-                        ? `<span class="player-kpi-tag" style="margin-top:0; text-transform:none; letter-spacing:0;">${team.passesMatches} ${team.passesMatches === 1 ? 'Partido' : 'Partidos'}</span>`
+                        ? `<span class="stats-kpi-chip">${team.passesMatches} ${team.passesMatches === 1 ? 'Partido' : 'Partidos'}</span>`
                         : ''
                     }</span>
                     <strong class="stats-kpi-big is-green">${passP}%</strong>
@@ -801,19 +870,19 @@
           <div class="stats-kpi-card">
             <div class="stats-kpi-top">
               <span class="stats-kpi-label">Puntería de tiro</span>
-              <strong class="stats-kpi-big is-blue">${shotP}%</strong>
+              <strong class="stats-kpi-big ${shotTotal > 0 ? 'is-blue' : 'is-muted'}">${shotTotal > 0 ? `${shotP}%` : '—'}</strong>
             </div>
-            <div class="stats-progress-track"><span class="stats-progress-fill is-blue" style="width:${shotP}%;"></span></div>
-            <div class="stats-kpi-foot">${team.shotsOn} a puerta · ${team.shotsOff} fuera (${team.shotsOn + team.shotsOff} totales)</div>
+            <div class="stats-progress-track"><span class="stats-progress-fill is-blue" style="width:${shotTotal > 0 ? shotP : 0}%;"></span></div>
+            <div class="stats-kpi-foot">${shotTotal > 0 ? `${team.shotsOn} a puerta · ${team.shotsOff} fuera (${shotTotal} totales)` : 'Sin tiros registrados'}</div>
           </div>
 
           <div class="stats-kpi-card">
             <div class="stats-kpi-top">
               <span class="stats-kpi-label">Éxito en regate</span>
-              <strong class="stats-kpi-big is-violet">${dribP}%</strong>
+              <strong class="stats-kpi-big ${dribTotal > 0 ? 'is-violet' : 'is-muted'}">${dribTotal > 0 ? `${dribP}%` : '—'}</strong>
             </div>
-            <div class="stats-progress-track"><span class="stats-progress-fill is-violet" style="width:${dribP}%;"></span></div>
-            <div class="stats-kpi-foot">${team.dribbleOk} con éxito · ${team.dribbleFail} fallados</div>
+            <div class="stats-progress-track"><span class="stats-progress-fill is-violet" style="width:${dribTotal > 0 ? dribP : 0}%;"></span></div>
+            <div class="stats-kpi-foot">${dribTotal > 0 ? `${team.dribbleOk} con éxito · ${team.dribbleFail} fallados` : 'Sin regates registrados'}</div>
           </div>
 
           <div class="stats-kpi-card">
@@ -821,7 +890,7 @@
               <span class="stats-kpi-label">Faltas (Nos. vs Rival)</span>
               <strong class="stats-kpi-big">${ourFouls} <small class="kpi-vs-sep">vs</small> ${oppFouls}</strong>
             </div>
-            <div class="stats-progress-track is-dual"><span class="stats-progress-fill is-amber" style="width:${ourFouls + oppFouls > 0 ? foulsPct : 50}%;"></span></div>
+            ${renderSplitBar(ourFouls, oppFouls, foulsPct, 'is-amber')}
             <div class="stats-kpi-foot">1.ª P: ${team.foulsAgainstH1}-${team.foulsForH1} · 2.ª P: ${team.foulsAgainstH2}-${team.foulsForH2}</div>
           </div>
 
@@ -830,7 +899,7 @@
               <span class="stats-kpi-label">Córners (Favor / Contra)</span>
               <strong class="stats-kpi-big">${team.cornersFor} <small class="kpi-vs-sep">vs</small> ${team.cornersAgainst}</strong>
             </div>
-            <div class="stats-progress-track is-dual"><span class="stats-progress-fill is-blue" style="width:${team.cornersFor + team.cornersAgainst > 0 ? cornersPct : 50}%;"></span></div>
+            ${renderSplitBar(team.cornersFor, team.cornersAgainst, cornersPct, 'is-blue')}
             <div class="stats-kpi-foot">${team.cornersFor} a favor · ${team.cornersAgainst} en contra</div>
           </div>
 
@@ -839,21 +908,16 @@
               <span class="stats-kpi-label">Defensa y portería</span>
               <strong class="stats-kpi-big">${team.recoveries} <small class="kpi-unit">rec.</small> · ${team.saves} <small class="kpi-unit">par.</small></strong>
             </div>
-            <div class="stats-kpi-foot">Goles encajados: <strong>${team.goalsAgainst}</strong> · Recuperaciones: <strong>${team.recoveries}</strong></div>
+            ${renderSplitBar(team.saves, team.goalsAgainst, gkPct, 'is-teal')}
+            <div class="stats-kpi-foot">Encajados: <strong>${team.goalsAgainst}</strong>${gkTotal > 0 ? ` · Eficacia portería: <strong>${gkPct}%</strong>` : ` · Recuperaciones: <strong>${team.recoveries}</strong>`}</div>
           </div>
         </div>
 
         <!-- Líderes destacados -->
         ${buildLeadersHtml(rows)}
-        `
-            : ''
-        }
 
-        ${
-          sectionMode !== 'general'
-            ? `
         <!-- Rendimiento por Jugador con pestañas de categoría y ordenación -->
-        <div class="card stats-players-card">
+        <div class="card stats-players-card" id="stats-players-section">
           <div class="stats-players-head">
             <div>
               <h3 style="margin:0;">Rendimiento por Jugador</h3>
@@ -898,10 +962,10 @@
                             <span class="stats-row-jersey">
                               ${renderJerseySVG(p.number, {
                                 isGoalkeeper: isGk,
-                                shirtColor: '#111827',
-                                numberColor: '#F5C542',
-                                gkShirtColor: '#FACC15',
-                                gkNumberColor: '#111827',
+                                shirtColor: kitOpts.shirtColor,
+                                numberColor: kitOpts.numberColor,
+                                gkShirtColor: kitOpts.gkShirtColor,
+                                gkNumberColor: kitOpts.gkNumberColor,
                                 extraClass: 'jersey-svg-row'
                               })}
                             </span>
@@ -917,9 +981,10 @@
                         </td>
                         ${cols
                           .map((c) => {
-                            const extraCls = c.cls ? c.cls(r) : '';
-                            const valHtml = c.strong ? `<strong>${c.fmt(r)}</strong>` : c.fmt(r);
-                            return `<td class="num-cell ${extraCls}">${valHtml}</td>`;
+                            const text = c.fmt(r);
+                            const cellCls = getCellCls(c, r, text);
+                            const valHtml = c.strong ? `<strong>${text}</strong>` : text;
+                            return `<td class="num-cell ${cellCls}">${valHtml}</td>`;
                           })
                           .join('')}
                       </tr>
@@ -930,11 +995,16 @@
             </table>
           </div>
         </div>
-        `
-            : ''
-        }
       </div>
     `;
+
+    if (pendingScrollTarget === 'players') {
+      pendingScrollTarget = null;
+      global.requestAnimationFrame(() => {
+        const playersCard = document.getElementById('stats-players-section');
+        if (playersCard) playersCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
 
     // Eventos
     const backBtn = container.querySelector('#btn-stats-back');
@@ -942,7 +1012,7 @@
       backBtn.addEventListener('click', () => {
         const target = returnView || 'matches';
         returnView = null;
-        sectionMode = 'all';
+        pendingScrollTarget = null;
         global.FutsalState.setView(target);
       });
     }
@@ -970,13 +1040,6 @@
         renderStatsView();
       });
     }
-
-    container.querySelectorAll('[data-stats-sec]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        sectionMode = btn.dataset.statsSec || 'all';
-        renderStatsView();
-      });
-    });
 
     container.querySelectorAll('[data-player-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1044,7 +1107,7 @@
 
     openModal(`
       <div class="baseline-modal">
-        <h3 class="modal-title">📝 Datos previos de temporada</h3>
+        <h3 class="modal-title">Datos previos de temporada</h3>
         <p class="modal-desc" style="margin-bottom:10px;">
           Introduce el acumulado de las jornadas jugadas antes de empezar a usar la app. Se sumará automáticamente a <strong>Temporada</strong> y al perfil de cada jugador, sin alterar los partidos individuales ni las medias de minutos en vivo.
         </p>

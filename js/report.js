@@ -25,11 +25,28 @@
     return Math.round((part / total) * 100);
   }
 
+  function stripHashFromNumber(str) {
+    return String(str || '').replace(/#(?=\d)/g, '');
+  }
+
   function formatPlayerText(id) {
     if (!id) return '—';
     const pl = global.FutsalState.getPlayerById(id);
     if (!pl) return 'Jugador eliminado';
-    return `#${pl.number} ${pl.name}`;
+    return `${pl.number} ${pl.name}`;
+  }
+
+  function formatPlayerClean(id) {
+    if (!id) return '';
+    const pl = global.FutsalState.getPlayerById(id);
+    if (!pl) return 'Jugador eliminado';
+    return `${pl.number} ${pl.name}`;
+  }
+
+  function formatDisplayDate(iso) {
+    const s = String(iso || '').trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : s || '—';
   }
 
   function buildMatchReport(match) {
@@ -151,6 +168,7 @@
     const simCourt = new Set(starters);
     const simYellows = {};
     const goalScorers = [];
+    const excelGoalScorers = [];
 
     const timeline = events.map((ev) => {
       if (ev.type === 'sub') {
@@ -187,6 +205,8 @@
         const min = Math.floor((ev.elapsedSec || 0) / 60);
         const assistTxt = ev.assistPlayerId ? ` (Asist: ${formatPlayerText(ev.assistPlayerId)})` : '';
         goalScorers.push(`${formatPlayerText(ev.playerId)} ${ev.half}.ª ${min}'${assistTxt}`);
+        const cleanAssist = ev.assistPlayerId ? `, asist. ${formatPlayerClean(ev.assistPlayerId)}` : '';
+        excelGoalScorers.push(`${formatPlayerClean(ev.playerId)} (${ev.half}.ª · ${min}'${cleanAssist})`);
       } else if (ev.type === 'goal_conceded') {
         if (ev.half === 2) team.goalsAgainstH2 += 1;
         else team.goalsAgainstH1 += 1;
@@ -230,6 +250,7 @@
         if (pr) pr.foulsCommitted += 1;
       }
 
+      const cleanNote = stripHashFromNumber(ev.note || '');
       let detail = '';
       if (ev.type === 'sub') {
         detail = ev.playerOutId
@@ -244,17 +265,55 @@
       } else if (ev.type === 'corner_for' || ev.type === 'corner_against') {
         detail = 'Acción global de equipo';
       } else if (ev.type === 'timeout') {
-        detail = ev.note || 'Tiempo muerto';
+        detail = cleanNote || 'Tiempo muerto';
       } else {
-        detail = formatPlayerText(ev.playerId) + (ev.note ? ` · ${ev.note}` : '');
+        detail = formatPlayerText(ev.playerId) + (cleanNote ? ` · ${cleanNote}` : '');
       }
+
+      let excelDetail = cleanNote;
+      if (ev.type === 'sub') {
+        if (!ev.playerOutId) {
+          excelDetail =
+            cleanNote && cleanNote !== 'Completa quinteto'
+              ? `Completa quinteto · ${cleanNote}`
+              : 'Completa quinteto';
+        } else {
+          excelDetail = cleanNote || '—';
+        }
+      } else if (ev.type === 'goal') {
+        excelDetail = (ev.assistPlayerId ? 'Con asistencia' : 'Sin asistencia') + (cleanNote ? ` · ${cleanNote}` : '');
+      } else if (ev.type === 'foul_for' || ev.type === 'foul_against') {
+        excelDetail = !ev.playerId
+          ? 'Sin jugador asignado' + (cleanNote ? ` · ${cleanNote}` : '')
+          : cleanNote || '—';
+      } else {
+        excelDetail = cleanNote || '—';
+      }
+
+      const excelPlayer =
+        ev.type === 'sub'
+          ? formatPlayerClean(ev.playerInId) || '—'
+          : ev.type === 'corner_for' || ev.type === 'corner_against' || ev.type === 'timeout'
+          ? 'Equipo'
+          : ev.playerId
+          ? formatPlayerClean(ev.playerId)
+          : 'Equipo';
+
+      const excelOther =
+        ev.type === 'sub'
+          ? formatPlayerClean(ev.playerOutId)
+          : ev.type === 'goal'
+          ? formatPlayerClean(ev.assistPlayerId)
+          : '';
 
       return {
         half: ev.half === 2 ? '2.ª Parte' : '1.ª Parte',
+        halfNum: ev.half === 2 ? 2 : 1,
         minute: global.FutsalTimer.formatMatchMinute(ev.half, ev.elapsedSec || 0),
+        clockSec: global.FutsalTimer.formatClock((ev.elapsedSec || 0) * 1000),
         remaining: global.FutsalTimer.formatClock(ev.remainingMs || 0),
         type: ev.type,
-        label: EVENT_TEXT_LABELS[ev.type] || ev.type,
+        label: stripHashFromNumber(EVENT_TEXT_LABELS[ev.type] || ev.type),
         player: ev.type === 'sub' ? formatPlayerText(ev.playerInId) : formatPlayerText(ev.playerId),
         other:
           ev.type === 'sub'
@@ -263,7 +322,10 @@
             ? formatPlayerText(ev.assistPlayerId)
             : '',
         detail,
-        note: ev.note || ''
+        excelPlayer,
+        excelOther,
+        excelDetail,
+        note: cleanNote
       };
     });
 
@@ -302,6 +364,7 @@
         oppH2: Boolean(timeouts.oppH2)
       },
       goalScorers,
+      excelGoalScorers,
       rows,
       timeline
     };
@@ -533,17 +596,21 @@
 
   function downloadMatchPDF(match) {
     const data = buildMatchReport(match);
-    const { settings, team, timeouts, goalScorers, rows, timeline, durationMin, resultText } = data;
+    const { settings, team, goalScorers, rows, timeline, durationMin, resultText } = data;
+    const pdfPct = (part, total) => (total > 0 ? `${pctNum(part, total)}%` : '—');
     const pdf = createPdfPageBuilder();
     const M = 32;
     const CW = pdf.W - M * 2;
 
     const DARK = '0.06 0.09 0.16';
     const MUTED = '0.28 0.34 0.42';
+    const MUTED_NUM = '0.58 0.63 0.70';
     const WHITE = '1 1 1';
     const GREEN = '0.08 0.50 0.24';
     const GREEN_BG = '0.92 0.98 0.94';
     const RED = '0.72 0.11 0.11';
+    const RED_BG = '0.99 0.94 0.94';
+    const AMBER = '0.71 0.33 0.04';
     const BLUE = '0.15 0.39 0.92';
     const BORDER = '0.80 0.84 0.88';
     const ZEBRA = '0.97 0.98 0.99';
@@ -578,7 +645,7 @@
           shirt: match.opponentColor,
           shorts: match.opponentShortsColor || '#111827',
           score: team.goalsAgainst,
-          foulsTxt: `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2}) · TM usados: ${timeouts.oppUsed}/2`,
+          foulsTxt: `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2})`,
           h1: team.goalsAgainstH1,
           h2: team.goalsAgainstH2
         }
@@ -587,7 +654,7 @@
           shirt: settings.shirtColor,
           shorts: settings.shortsColor,
           score: team.goalsFor,
-          foulsTxt: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2}) · TM usados: ${timeouts.teamUsed}/2`,
+          foulsTxt: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2})`,
           h1: team.goalsForH1,
           h2: team.goalsForH2
         };
@@ -597,7 +664,7 @@
           shirt: settings.shirtColor,
           shorts: settings.shortsColor,
           score: team.goalsFor,
-          foulsTxt: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2}) · TM usados: ${timeouts.teamUsed}/2`,
+          foulsTxt: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} (${team.foulsAgainstH1}+${team.foulsAgainstH2})`,
           h1: team.goalsForH1,
           h2: team.goalsForH2
         }
@@ -606,7 +673,7 @@
           shirt: match.opponentColor,
           shorts: match.opponentShortsColor || '#111827',
           score: team.goalsAgainst,
-          foulsTxt: `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2}) · TM usados: ${timeouts.oppUsed}/2`,
+          foulsTxt: `Faltas: ${team.foulsForH1 + team.foulsForH2} (${team.foulsForH1}+${team.foulsForH2})`,
           h1: team.goalsAgainstH1,
           h2: team.goalsAgainstH2
         };
@@ -628,9 +695,12 @@
     const kpiY = 138;
     const kpiGap = 8;
     const kpiW = (CW - kpiGap * 3) / 4;
-    const passPct = pctNum(team.passesOk, team.passesOk + team.passesFail);
-    const shotPct = pctNum(team.shotsOn, team.shotsOn + team.shotsOff);
-    const dribPct = pctNum(team.dribbleOk, team.dribbleOk + team.dribbleFail);
+    const passTot = team.passesOk + team.passesFail;
+    const shotTot = team.shotsOn + team.shotsOff;
+    const dribTot = team.dribbleOk + team.dribbleFail;
+    const passPct = pctNum(team.passesOk, passTot);
+    const shotPct = pctNum(team.shotsOn, shotTot);
+    const dribPct = pctNum(team.dribbleOk, dribTot);
 
     const kpis = [
       {
@@ -640,13 +710,13 @@
       },
       {
         title: 'PASES (% ACIERTO)',
-        big: `${passPct}%  (${team.passesOk}/${team.passesOk + team.passesFail})`,
+        big: passTot > 0 ? `${passPct}%  (${team.passesOk}/${passTot})` : 'Sin registro',
         sub: `Fallados: ${team.passesFail} · Pérdidas: ${team.turnovers}`
       },
       {
         title: 'TIROS Y REGATES',
-        big: `${team.shotsOn}/${team.shotsOn + team.shotsOff} Tiros (${shotPct}%)`,
-        sub: `Regates: ${team.dribbleOk}/${team.dribbleOk + team.dribbleFail} (${dribPct}%)`
+        big: shotTot > 0 ? `${team.shotsOn}/${shotTot} Tiros (${shotPct}%)` : '0 tiros registrados',
+        sub: dribTot > 0 ? `Regates: ${team.dribbleOk}/${dribTot} (${dribPct}%)` : 'Sin regates registrados'
       },
       {
         title: 'DEFENSA Y PORTERÍA',
@@ -675,7 +745,7 @@
     y += 8;
 
     const cols = [
-      { key: 'num', label: '#', w: 22, align: 'center' },
+      { key: 'num', label: 'Dor', w: 22, align: 'center' },
       { key: 'name', label: 'Jugador', w: 112, align: 'left' },
       { key: 'role', label: 'Rol', w: 42, align: 'left' },
       { key: 'min', label: 'Min', w: 36, align: 'center' },
@@ -723,12 +793,25 @@
       cols.forEach((col) => {
         const val = vals[col.key];
         let color = DARK;
-        if (col.key === 'pm' && typeof val === 'string') {
+        const isMutedZero =
+          !isTotal &&
+          col.key !== 'num' &&
+          col.key !== 'name' &&
+          col.key !== 'role' &&
+          (val === 0 || val === '0' || val === '—' || val === '00:00');
+        if (isMutedZero) {
+          color = MUTED_NUM;
+        } else if (col.key === 'pm' && typeof val === 'string') {
           if (val.startsWith('+')) color = GREEN;
           else if (val.startsWith('-')) color = RED;
+        } else if (col.key === 'ta' && Number(val) > 0) {
+          color = AMBER;
+        } else if (col.key === 'tr' && Number(val) > 0) {
+          color = RED;
         }
         const tx = col.align === 'center' ? cx + col.w / 2 : cx + 4;
-        pdf.text(String(val), tx, topY + 11, 7.5, isTotal || col.key === 'g' || col.key === 'num', color, col.align, col.w - 4);
+        const isBoldCell = isTotal || col.key === 'num' || ((col.key === 'g' || col.key === 'a') && Number(val) > 0);
+        pdf.text(String(val), tx, topY + 11, 7.5, isBoldCell, color, col.align, col.w - 4);
         cx += col.w;
       });
       return topY + 16;
@@ -753,11 +836,11 @@
           a: r.assists,
           pok: r.passesOk,
           pf: r.passesFail,
-          pp: pctNum(r.passesOk, r.passesOk + r.passesFail) + '%',
+          pp: pdfPct(r.passesOk, r.passesOk + r.passesFail),
           per: r.turnovers,
           son: r.shotsOn,
           sof: r.shotsOff,
-          sp: pctNum(r.shotsOn, r.shotsOn + r.shotsOff) + '%',
+          sp: pdfPct(r.shotsOn, r.shotsOn + r.shotsOff),
           dok: r.dribbleOk,
           df: r.dribbleFail,
           rec: r.recoveries,
@@ -794,11 +877,11 @@
         a: totAssists,
         pok: team.passesOk,
         pf: team.passesFail,
-        pp: `${passPct}%`,
+        pp: pdfPct(team.passesOk, passTot),
         per: team.turnovers,
         son: team.shotsOn,
         sof: team.shotsOff,
-        sp: `${shotPct}%`,
+        sp: pdfPct(team.shotsOn, shotTot),
         dok: team.dribbleOk,
         df: team.dribbleFail,
         rec: team.recoveries,
@@ -814,80 +897,52 @@
       false
     );
 
-    // Leyenda abreviaturas
-    y += 12;
-    if (y < pdf.H - 40) {
-      pdf.text(
-        'Abrev.: G=Goles, A=Asistencias, P+/P-=Pases OK/Fall., Per=Pérdidas, TP/TF=Tiro Puerta/Fuera, R+/R-=Regates, Rec=Recup., FC/FR=Faltas Com./Rec., TA/TR=Tarjetas, Par=Paradas, Enc=Encajados',
-        M,
-        y,
-        7,
-        false,
-        MUTED,
-        'left',
-        CW
-      );
-    }
-
-    // Página siguiente: Acta / Cronología del Partido
-    pdf.newPage();
-    y = 38;
-    pdf.rect(0, 0, pdf.W, 44, DARK);
-    pdf.text(`ACTA CRONOLÓGICA · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE);
-    pdf.text(`Eventos registrados: ${timeline.length}`, pdf.W - M, 26, 9, false, '0.80 0.84 0.90', 'right');
-    y = 58;
-
-    const evCols = [
-      { label: 'Parte / Minuto', w: 108 },
-      { label: 'Reloj', w: 62 },
-      { label: 'Evento', w: 155 },
-      { label: 'Detalle', w: CW - 325 }
-    ];
-
-    const drawTimelineHeader = (topY) => {
-      pdf.rect(M, topY, CW, 18, DARK);
-      let cx = M;
-      evCols.forEach((c) => {
-        pdf.text(c.label, cx + 6, topY + 12, 8, true, WHITE);
-        cx += c.w;
-      });
-      return topY + 18;
-    };
-
-    y = drawTimelineHeader(y);
-
-    if (timeline.length === 0) {
-      pdf.rect(M, y, CW, 24, WHITE, BORDER, 0.5);
-      pdf.text('No hay eventos registrados en el acta de este partido.', M + 8, y + 15, 8.5, false, MUTED);
-      y += 24;
+    // Caja de glosario y explicación explícita de +/-
+    const legendBoxH = 44;
+    if (y + 10 + legendBoxH > pdf.H - 28) {
+      pdf.newPage();
+      y = 34;
     } else {
-      timeline.forEach((ev, idx) => {
-        if (y + 18 > pdf.H - 34) {
-          pdf.newPage();
-          y = 34;
-          y = drawTimelineHeader(y);
-        }
-        const bg = ev.type === 'goal' ? GREEN_BG : idx % 2 === 1 ? ZEBRA : WHITE;
-        pdf.rect(M, y, CW, 16, bg, BORDER, 0.4);
-        let cx = M;
-        pdf.text(ev.minute, cx + 6, y + 11, 8, true, DARK, 'left', evCols[0].w - 10);
-        cx += evCols[0].w;
-        pdf.text(ev.remaining, cx + 6, y + 11, 8, false, MUTED, 'left', evCols[1].w - 10);
-        cx += evCols[1].w;
-        const evColor =
-          ev.type === 'goal' ? GREEN : ev.type === 'goal_conceded' || ev.type === 'card_red' ? RED : DARK;
-        pdf.text(ev.label, cx + 6, y + 11, 8, ev.type === 'goal', evColor, 'left', evCols[2].w - 10);
-        cx += evCols[2].w;
-        pdf.text(ev.detail, cx + 6, y + 11, 8, false, DARK, 'left', evCols[3].w - 10);
-        y += 16;
-      });
+      y += 10;
     }
+    pdf.rect(M, y, CW, legendBoxH, ZEBRA, BORDER, 0.5);
+    pdf.text(
+      '+/- : Balance de goles con el jugador en pista (diferencia entre goles marcados y encajados mientras está en juego).',
+      M + 8,
+      y + 12,
+      7.5,
+      true,
+      DARK,
+      'left',
+      CW - 16
+    );
+    pdf.text(
+      'Ataque y pases: Dor = Dorsal · G = Goles · A = Asistencias · P+/P- = Pases OK/Fall. · %P = % Pase · Per = Pérdidas · TP/TF = Tiro Puerta/Fuera · %T = % Tiro',
+      M + 8,
+      y + 24,
+      7,
+      false,
+      MUTED,
+      'left',
+      CW - 16
+    );
+    pdf.text(
+      'Regate y defensa: R+/R- = Regates OK/Fall. · Rec = Recuperaciones · FC/FR = Faltas Com./Rec. · TA/TR = Amarillas/Rojas · Par/Enc = Paradas/Encajados',
+      M + 8,
+      y + 36,
+      7,
+      false,
+      MUTED,
+      'left',
+      CW - 16
+    );
+    y += legendBoxH;
 
-    // Notas del partido (si existen)
+    // Notas del partido en Página 1 (debajo del glosario si hay hueco, si no en página siguiente)
     const matchNotesText = String(match.notes || '').trim();
-    if (matchNotesText) {
+    const renderMatchNotesBox = (notesStr) => {
       const noteLines = [];
-      matchNotesText.split(/\r?\n/).forEach((paragraph) => {
+      notesStr.split(/\r?\n/).forEach((paragraph) => {
         const words = paragraph.trim().split(/\s+/).filter(Boolean);
         if (words.length === 0) {
           noteLines.push('');
@@ -896,7 +951,7 @@
         let line = '';
         words.forEach((w) => {
           const cand = line ? `${line} ${w}` : w;
-          if (cand.length > 102 && line) {
+          if (cand.length > 106 && line) {
             noteLines.push(line);
             line = w;
           } else {
@@ -905,23 +960,133 @@
         });
         if (line) noteLines.push(line);
       });
-      const boxH = 26 + noteLines.length * 12;
-      if (y + 16 + boxH > pdf.H - 34) {
+      const bodyH = Math.max(24, noteLines.length * 12 + 10);
+      const boxH = 18 + bodyH;
+      if (y + 10 + boxH > pdf.H - 28) {
         pdf.newPage();
         y = 34;
       } else {
-        y += 14;
+        y += 10;
       }
       pdf.rect(M, y, CW, 18, DARK);
       pdf.text('NOTAS DEL PARTIDO', M + 8, y + 12, 8.5, true, WHITE);
       y += 18;
-      pdf.rect(M, y, CW, Math.max(24, noteLines.length * 12 + 10), ZEBRA, BORDER, 0.5);
+      pdf.rect(M, y, CW, bodyH, ZEBRA, BORDER, 0.5);
       noteLines.forEach((ln, idx) => {
         if (ln) {
           pdf.text(ln, M + 8, y + 13 + idx * 12, 8.5, false, DARK, 'left', CW - 16);
         }
       });
-      y += Math.max(24, noteLines.length * 12 + 10);
+      y += bodyH;
+    };
+
+    let notesRenderedEarly = false;
+    if (matchNotesText && y + 52 <= pdf.H - 28) {
+      renderMatchNotesBox(matchNotesText);
+      notesRenderedEarly = true;
+    }
+
+    // Página siguiente: Acta / Cronología del Partido en 2 columnas compactas
+    pdf.newPage();
+    pdf.rect(0, 0, pdf.W, 44, DARK);
+    pdf.text(`ACTA CRONOLÓGICA · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE);
+    pdf.text(`Eventos registrados: ${timeline.length}`, pdf.W - M, 26, 9, false, '0.80 0.84 0.90', 'right');
+    y = 54;
+
+    const colGap = 14;
+    const halfW = (CW - colGap) / 2;
+    const evCols = [
+      { label: 'Parte / Min', w: 72 },
+      { label: 'Reloj', w: 40 },
+      { label: 'Evento', w: 112 },
+      { label: 'Detalle', w: halfW - 224 }
+    ];
+
+    const drawTimelineHeader = (startX, topY) => {
+      pdf.rect(startX, topY, halfW, 16, DARK);
+      let cx = startX;
+      evCols.forEach((c) => {
+        pdf.text(c.label, cx + 5, topY + 11, 7.5, true, WHITE);
+        cx += c.w;
+      });
+      return topY + 16;
+    };
+
+    const drawTimelineEventRow = (ev, startX, topY, isEven) => {
+      const rowH = 14;
+      const bg =
+        ev.type === 'goal'
+          ? GREEN_BG
+          : ev.type === 'goal_conceded' || ev.type === 'card_red'
+          ? RED_BG
+          : isEven
+          ? ZEBRA
+          : WHITE;
+      pdf.rect(startX, topY, halfW, rowH, bg, BORDER, 0.4);
+      let cx = startX;
+      pdf.text(ev.minute, cx + 5, topY + 10, 7.3, true, DARK, 'left', evCols[0].w - 8);
+      cx += evCols[0].w;
+      pdf.text(ev.remaining, cx + 5, topY + 10, 7.3, false, MUTED, 'left', evCols[1].w - 8);
+      cx += evCols[1].w;
+      const evColor =
+        ev.type === 'goal'
+          ? GREEN
+          : ev.type === 'goal_conceded' || ev.type === 'card_red'
+          ? RED
+          : ev.type === 'card_yellow'
+          ? AMBER
+          : ev.type === 'substitution'
+          ? BLUE
+          : DARK;
+      pdf.text(stripHashFromNumber(ev.label), cx + 5, topY + 10, 7.3, ev.type === 'goal', evColor, 'left', evCols[2].w - 8);
+      cx += evCols[2].w;
+      pdf.text(stripHashFromNumber(ev.detail), cx + 5, topY + 10, 7.3, false, DARK, 'left', evCols[3].w - 8);
+      return topY + rowH;
+    };
+
+    if (timeline.length === 0) {
+      pdf.rect(M, y, CW, 16, DARK);
+      pdf.text('ACTA DE EVENTOS', M + 6, y + 11, 7.5, true, WHITE);
+      y += 16;
+      pdf.rect(M, y, CW, 24, WHITE, BORDER, 0.5);
+      pdf.text('No hay eventos registrados en el acta de este partido.', M + 8, y + 15, 8.5, false, MUTED);
+      y += 24;
+    } else {
+      let evIdx = 0;
+      let pageTopY = y;
+      while (evIdx < timeline.length) {
+        if (evIdx > 0) {
+          pdf.newPage();
+          pageTopY = 34;
+        }
+        const rowsStartY = pageTopY + 16;
+        const maxRowsPerCol = Math.max(1, Math.floor((pdf.H - 28 - rowsStartY) / 14));
+        const pageSlice = timeline.slice(evIdx, evIdx + maxRowsPerCol * 2);
+        const leftCount = Math.ceil(pageSlice.length / 2);
+        const leftItems = pageSlice.slice(0, leftCount);
+        const rightItems = pageSlice.slice(leftCount);
+
+        let leftY = drawTimelineHeader(M, pageTopY);
+        leftItems.forEach((ev, idx) => {
+          leftY = drawTimelineEventRow(ev, M, leftY, idx % 2 === 1);
+        });
+
+        let rightY = pageTopY;
+        if (rightItems.length > 0) {
+          const rightX = M + halfW + colGap;
+          rightY = drawTimelineHeader(rightX, pageTopY);
+          rightItems.forEach((ev, idx) => {
+            rightY = drawTimelineEventRow(ev, rightX, rightY, idx % 2 === 1);
+          });
+        }
+
+        y = Math.max(leftY, rightY);
+        evIdx += pageSlice.length;
+      }
+    }
+
+    if (matchNotesText && !notesRenderedEarly) {
+      renderMatchNotesBox(matchNotesText);
     }
 
     // Numeración de pie de página en todas las páginas
@@ -1062,7 +1227,157 @@
     return s;
   }
 
-  function buildWorksheetXml(rowsData, colWidths) {
+  const EXCEL_FONTS = [
+    '<font><sz val="10"/><name val="Calibri"/><color rgb="FF0F172A"/></font>',
+    '<font><b/><sz val="14"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF0F172A"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF1E3A8A"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF166534"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF991B1B"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF92400E"/></font>',
+    '<font><sz val="10"/><name val="Calibri"/><color rgb="FF475569"/></font>',
+    '<font><b/><sz val="18"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>',
+    '<font><b/><sz val="12"/><name val="Calibri"/><color rgb="FF0F172A"/></font>',
+    '<font><b/><sz val="9"/><name val="Calibri"/><color rgb="FF475569"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF1D4ED8"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF334155"/></font>',
+    '<font><b/><sz val="12"/><name val="Calibri"/><color rgb="FF166534"/></font>',
+    '<font><b/><sz val="12"/><name val="Calibri"/><color rgb="FF991B1B"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF0F766E"/></font>'
+  ];
+
+  const EXCEL_FILLS = [
+    '<fill><patternFill patternType="none"/></fill>',
+    '<fill><patternFill patternType="gray125"/></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF0F172A"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1E293B"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDCFCE7"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEE2E2"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEF3C7"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFE0E7FF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF334155"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF065F46"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF0F766E"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF1D4ED8"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF6D28D9"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF0369A1"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFB45309"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFCCFBF1"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>'
+  ];
+
+  const EXCEL_BORDERS = [
+    '<border><left/><right/><top/><bottom/><diagonal/></border>',
+    '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border>',
+    '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="medium"><color rgb="FF0F172A"/></bottom></border>',
+    '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="medium"><color rgb="FF94A3B8"/></top><bottom style="medium"><color rgb="FF0F172A"/></bottom></border>',
+    '<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom></border>'
+  ];
+
+  const EXCEL_STYLE_SPECS = [
+    ['CELL', 0, 0, 0, 1, true],
+    ['BANNER', 0, 1, 2, 0, true],
+    ['SUBBANNER', 0, 4, 4, 1, true],
+    ['TH', 0, 2, 2, 2, true],
+    ['SECTION_HDR', 0, 2, 3, 2, true],
+    ['LABEL_SLATE', 0, 3, 10, 1, true],
+    ['CELL_NUM', 0, 0, 0, 1, false],
+    ['ZEBRA_TEXT', 0, 0, 5, 1, true],
+    ['ZEBRA_NUM', 0, 0, 5, 1, false],
+    ['DETAIL', 0, 8, 0, 1, true],
+    ['ZEBRA_DETAIL', 0, 8, 5, 1, true],
+    ['TOTAL_TEXT', 0, 3, 4, 3, true],
+    ['TOTAL_NUM', 0, 3, 4, 3, false],
+    ['EVT_GREEN', 0, 5, 7, 1, true],
+    ['EVT_RED', 0, 6, 8, 1, true],
+    ['EVT_AMBER', 0, 7, 9, 1, true],
+    ['EVT_BLUE', 0, 12, 19, 1, true],
+    ['EVT_MINT', 0, 16, 20, 1, true],
+    ['EVT_SLATE', 0, 13, 10, 1, true],
+    ['PM_POS', 164, 5, 0, 1, false],
+    ['PM_NEG', 164, 6, 0, 1, false],
+    ['PM_ZERO', 164, 0, 0, 1, false],
+    ['ZEBRA_PM_POS', 164, 5, 5, 1, false],
+    ['ZEBRA_PM_NEG', 164, 6, 5, 1, false],
+    ['ZEBRA_PM_ZERO', 164, 0, 5, 1, false],
+    ['PCT', 9, 0, 0, 1, false],
+    ['ZEBRA_PCT', 9, 0, 5, 1, false],
+    ['TOTAL_PCT', 9, 3, 4, 3, false],
+    ['TOTAL_PM', 164, 3, 4, 3, false],
+    ['HALF_SEP', 0, 3, 6, 2, true],
+    ['EMPH_VAL', 0, 3, 10, 2, true],
+    ['EMPH_LABEL', 0, 3, 10, 2, true],
+    ['SPACER', 0, 0, 0, 0, false],
+    ['GRP_JUGADOR', 0, 2, 3, 2, true],
+    ['GRP_PARTICIPACION', 0, 2, 12, 2, true],
+    ['GRP_GOL', 0, 2, 13, 2, true],
+    ['GRP_CONTROL', 0, 2, 14, 2, true],
+    ['GRP_TIRO', 0, 2, 15, 2, true],
+    ['GRP_REGATE', 0, 2, 16, 2, true],
+    ['GRP_DEFENSA', 0, 2, 17, 2, true],
+    ['GRP_DISCIPLINA', 0, 2, 18, 2, true],
+    ['SCORE_NUM', 0, 9, 2, 4, false],
+    ['TEAM_NAME', 0, 10, 10, 4, true],
+    ['SIDE_HDR', 0, 11, 10, 4, true],
+    ['KPI_HDR', 0, 4, 11, 4, true],
+    ['KPI_VAL', 0, 10, 21, 4, true],
+    ['KPI_VAL_POS', 0, 14, 7, 4, true],
+    ['KPI_VAL_NEG', 0, 15, 8, 4, true],
+    ['SCORERS_BOX', 0, 0, 5, 1, true],
+    ['PLAYER_BOLD', 0, 3, 0, 1, true],
+    ['ZEBRA_PLAYER_BOLD', 0, 3, 5, 1, true]
+  ];
+
+  const XS = {};
+  const EXCEL_XFS = EXCEL_STYLE_SPECS.map(([key, numFmtId, fontId, fillId, borderId, wrap], idx) => {
+    XS[key] = idx;
+    const attrs = [`numFmtId="${numFmtId}"`, `fontId="${fontId}"`, `fillId="${fillId}"`, `borderId="${borderId}"`, 'xfId="0"'];
+    if (numFmtId > 0) attrs.push('applyNumberFormat="1"');
+    if (fontId > 0) attrs.push('applyFont="1"');
+    if (fillId > 0) attrs.push('applyFill="1"');
+    if (borderId > 0) attrs.push('applyBorder="1"');
+    attrs.push('applyAlignment="1"');
+    const wrapAttr = wrap ? ' wrapText="1"' : '';
+    return `<xf ${attrs.join(' ')}><alignment horizontal="center" vertical="center"${wrapAttr}/></xf>`;
+  });
+
+  function buildExcelStylesXml() {
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1">
+    <numFmt numFmtId="164" formatCode="+0;-0;0"/>
+  </numFmts>
+  <fonts count="${EXCEL_FONTS.length}">
+    ${EXCEL_FONTS.join('\n    ')}
+  </fonts>
+  <fills count="${EXCEL_FILLS.length}">
+    ${EXCEL_FILLS.join('\n    ')}
+  </fills>
+  <borders count="${EXCEL_BORDERS.length}">
+    ${EXCEL_BORDERS.join('\n    ')}
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="${EXCEL_XFS.length}">
+    ${EXCEL_XFS.join('\n    ')}
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+  }
+
+  function buildWorksheetXml(rowsData, colWidthsOrOpts) {
+    const opts = Array.isArray(colWidthsOrOpts) ? { colWidths: colWidthsOrOpts } : colWidthsOrOpts || {};
+    const colWidths = opts.colWidths || null;
+    const merges = opts.merges || [];
+    const freeze = opts.freeze || null;
+    const showGridLines = opts.showGridLines !== false;
+    const landscape = opts.landscape !== false;
+
     const colsXml = colWidths
       ? `<cols>${colWidths
           .map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`)
@@ -1070,217 +1385,60 @@
       : '';
 
     const rowsXml = rowsData
-      .map((row, rIdx) => {
+      .map((entry, rIdx) => {
         const rNum = rIdx + 1;
-        const cells = row
+        const isRowObj = entry && !Array.isArray(entry) && Array.isArray(entry.cells);
+        const cellsArr = isRowObj ? entry.cells : entry;
+        const htAttr = isRowObj && entry.h ? ` ht="${entry.h}" customHeight="1"` : '';
+        const cells = cellsArr
           .map((cell, cIdx) => {
             const ref = colLetters(cIdx) + rNum;
             const obj = cell !== null && typeof cell === 'object' && 'v' in cell ? cell : { v: cell, s: 0 };
-            const styleAttr = obj.s ? ` s="${obj.s}"` : '';
+            const styleAttr = ` s="${obj.s || 0}"`;
             if (typeof obj.v === 'number' && Number.isFinite(obj.v)) {
               return `<c r="${ref}"${styleAttr} t="n"><v>${obj.v}</v></c>`;
             }
             return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t>${xmlEsc(obj.v)}</t></is></c>`;
           })
           .join('');
-        return `<row r="${rNum}">${cells}</row>`;
+        return `<row r="${rNum}"${htAttr}>${cells}</row>`;
       })
       .join('');
 
+    const paneXml = freeze
+      ? `<pane${freeze.xSplit ? ` xSplit="${freeze.xSplit}"` : ''}${freeze.ySplit ? ` ySplit="${freeze.ySplit}"` : ''} topLeftCell="${freeze.topLeftCell || 'A2'}" activePane="${freeze.xSplit ? 'bottomRight' : 'bottomLeft'}" state="frozen"/>`
+      : '';
+    const sheetViewsXml = `<sheetViews><sheetView workbookViewId="0" showGridLines="${showGridLines ? '1' : '0'}">${paneXml}</sheetView></sheetViews>`;
+    const mergeXml = merges.length
+      ? `<mergeCells count="${merges.length}">${merges.map((ref) => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells>`
+      : '';
+
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+  ${sheetViewsXml}
+  <sheetFormatPr defaultRowHeight="22"/>
   ${colsXml}
   <sheetData>${rowsXml}</sheetData>
+  ${mergeXml}
+  <pageMargins left="0.35" right="0.35" top="0.45" bottom="0.45" header="0.2" footer="0.2"/>
+  <pageSetup orientation="${landscape ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
   }
 
-  function downloadMatchExcel(match) {
-    const data = buildMatchReport(match);
-    const { settings, team, timeouts, goalScorers, rows, timeline, durationMin, resultText } = data;
-    const passPct = pctNum(team.passesOk, team.passesOk + team.passesFail);
-    const shotPct = pctNum(team.shotsOn, team.shotsOn + team.shotsOff);
-    const dribPct = pctNum(team.dribbleOk, team.dribbleOk + team.dribbleFail);
-
-    // Hoja 1: Resumen
-    const isAwayXls = match.venue === 'away';
-    const scoreStrXls = isAwayXls
-      ? `${team.goalsAgainst} - ${team.goalsFor} (${resultText})`
-      : `${team.goalsFor} - ${team.goalsAgainst} (${resultText})`;
-    const resumenRows = [
-      [{ v: 'FUTSAL LIVE — RESUMEN DEL PARTIDO', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }],
-      [{ v: 'Competición / Jornada', s: 3 }, { v: match.title, s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Fecha', s: 3 }, { v: match.date, s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Condición', s: 3 }, { v: isAwayXls ? 'Visitante' : 'Local', s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Duración por parte (min)', s: 3 }, { v: durationMin, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Nuestro Equipo', s: 3 }, { v: settings.teamName, s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Equipo Rival', s: 3 }, { v: match.opponentName, s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Resultado (Local - Visitante)', s: 3 }, { v: scoreStrXls, s: 4 }, { v: '', s: 0 }],
-      [{ v: '', s: 0 }],
-      [{ v: 'INDICADOR', s: 2 }, { v: settings.teamName, s: 2 }, { v: match.opponentName, s: 2 }],
-      [{ v: 'Goles totales', s: 0 }, { v: team.goalsFor, s: 5 }, { v: team.goalsAgainst, s: 5 }],
-      [{ v: 'Goles 1.ª Parte', s: 0 }, { v: team.goalsForH1, s: 5 }, { v: team.goalsAgainstH1, s: 5 }],
-      [{ v: 'Goles 2.ª Parte', s: 0 }, { v: team.goalsForH2, s: 5 }, { v: team.goalsAgainstH2, s: 5 }],
-      [{ v: 'Faltas 1.ª Parte', s: 0 }, { v: team.foulsAgainstH1, s: 5 }, { v: team.foulsForH1, s: 5 }],
-      [{ v: 'Faltas 2.ª Parte', s: 0 }, { v: team.foulsAgainstH2, s: 5 }, { v: team.foulsForH2, s: 5 }],
-      [{ v: 'Faltas Totales', s: 4 }, { v: team.foulsAgainstH1 + team.foulsAgainstH2, s: 4 }, { v: team.foulsForH1 + team.foulsForH2, s: 4 }],
-      [{ v: 'Tiempos muertos usados', s: 0 }, { v: `${timeouts.teamUsed}/2`, s: 5 }, { v: `${timeouts.oppUsed}/2`, s: 5 }],
-      [{ v: 'Córners', s: 0 }, { v: team.cornersFor, s: 5 }, { v: team.cornersAgainst, s: 5 }],
-      [{ v: '', s: 0 }],
-      [{ v: 'ESTADÍSTICAS OFENSIVAS / DEFENSIVAS', s: 2 }, { v: 'VALOR', s: 2 }, { v: 'DETALLE', s: 2 }],
-      [{ v: 'Pases acertados', s: 0 }, { v: team.passesOk, s: 5 }, { v: `${passPct}% acierto`, s: 0 }],
-      [{ v: 'Pases fallados', s: 0 }, { v: team.passesFail, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Pérdidas de balón', s: 0 }, { v: team.turnovers, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Tiros a puerta', s: 0 }, { v: team.shotsOn, s: 5 }, { v: `${shotPct}% a puerta`, s: 0 }],
-      [{ v: 'Tiros fuera', s: 0 }, { v: team.shotsOff, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Regates con éxito', s: 0 }, { v: team.dribbleOk, s: 5 }, { v: `${dribPct}% éxito`, s: 0 }],
-      [{ v: 'Regates fallados', s: 0 }, { v: team.dribbleFail, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Recuperaciones', s: 0 }, { v: team.recoveries, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Paradas portero', s: 0 }, { v: team.saves, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Tarjetas Amarillas / Rojas', s: 0 }, { v: `${team.yellow} / ${team.red}`, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Goleadores', s: 3 }, { v: goalScorers.length ? goalScorers.join(' | ') : 'Sin goles', s: 0 }, { v: '', s: 0 }]
-    ];
-    if (String(match.notes || '').trim()) {
-      resumenRows.push([
-        { v: 'Notas del partido', s: 3 },
-        { v: String(match.notes || '').trim(), s: 0 },
-        { v: '', s: 0 }
-      ]);
-    }
-
-    // Hoja 2: Jugadores
-    const playerHeaders = [
-      'Dorsal', 'Nombre', 'Demarcación', 'Rol', 'Minutos', 'Cambios', '+/-',
-      'Goles', 'Asistencias', 'Pases OK', 'Pases Fall.', '% Pase', 'Pérdidas',
-      'T. Puerta', 'T. Fuera', '% Tiro', 'Reg. OK', 'Reg. Fall.', '% Regate',
-      'Recup.', 'F. Com.', 'F. Rec.', 'Amarillas', 'Rojas', 'Paradas', 'Encajados'
-    ].map((h) => ({ v: h, s: 2 }));
-
-    const playerRowsXml = [playerHeaders];
-    rows.forEach((r) => {
-      playerRowsXml.push([
-        { v: Number(r.player.number) || r.player.number, s: 5 },
-        { v: r.player.name, s: 0 },
-        { v: r.player.position, s: 0 },
-        { v: r.role, s: 0 },
-        { v: global.FutsalTimer.formatElapsedClock(r.totalMs), s: 5 },
-        { v: r.subsIn, s: 5 },
-        { v: r.plusMinus, s: r.plusMinus > 0 ? 6 : r.plusMinus < 0 ? 7 : 5 },
-        { v: r.goals, s: 5 },
-        { v: r.assists, s: 5 },
-        { v: r.passesOk, s: 5 },
-        { v: r.passesFail, s: 5 },
-        { v: `${pctNum(r.passesOk, r.passesOk + r.passesFail)}%`, s: 5 },
-        { v: r.turnovers, s: 5 },
-        { v: r.shotsOn, s: 5 },
-        { v: r.shotsOff, s: 5 },
-        { v: `${pctNum(r.shotsOn, r.shotsOn + r.shotsOff)}%`, s: 5 },
-        { v: r.dribbleOk, s: 5 },
-        { v: r.dribbleFail, s: 5 },
-        { v: `${pctNum(r.dribbleOk, r.dribbleOk + r.dribbleFail)}%`, s: 5 },
-        { v: r.recoveries, s: 5 },
-        { v: r.foulsCommitted, s: 5 },
-        { v: r.foulsReceived, s: 5 },
-        { v: r.yellow, s: 5 },
-        { v: r.red, s: 5 },
-        { v: r.saves, s: 5 },
-        { v: r.goalsConceded, s: 5 }
-      ]);
-    });
-
-    playerRowsXml.push([
-      { v: '', s: 4 },
-      { v: 'TOTAL EQUIPO', s: 4 },
-      { v: '', s: 4 },
-      { v: `${rows.length} jug.`, s: 4 },
-      { v: '—', s: 4 },
-      { v: rows.reduce((a, r) => a + r.subsIn, 0), s: 4 },
-      { v: team.goalsFor - team.goalsAgainst, s: 4 },
-      { v: team.goalsFor, s: 4 },
-      { v: rows.reduce((a, r) => a + r.assists, 0), s: 4 },
-      { v: team.passesOk, s: 4 },
-      { v: team.passesFail, s: 4 },
-      { v: `${passPct}%`, s: 4 },
-      { v: team.turnovers, s: 4 },
-      { v: team.shotsOn, s: 4 },
-      { v: team.shotsOff, s: 4 },
-      { v: `${shotPct}%`, s: 4 },
-      { v: team.dribbleOk, s: 4 },
-      { v: team.dribbleFail, s: 4 },
-      { v: `${dribPct}%`, s: 4 },
-      { v: team.recoveries, s: 4 },
-      { v: rows.reduce((a, r) => a + r.foulsCommitted, 0), s: 4 },
-      { v: rows.reduce((a, r) => a + r.foulsReceived, 0), s: 4 },
-      { v: team.yellow, s: 4 },
-      { v: team.red, s: 4 },
-      { v: team.saves, s: 4 },
-      { v: team.goalsAgainst, s: 4 }
-    ]);
-
-    // Hoja 3: Cronología
-    const timelineHeaders = [
-      'Parte', 'Minuto corrido', 'Reloj restante', 'Evento', 'Jugador', 'Asistencia / Sale', 'Detalle', 'Nota'
-    ].map((h) => ({ v: h, s: 2 }));
-    const timelineRowsXml = [timelineHeaders];
-    timeline.forEach((ev) => {
-      timelineRowsXml.push([
-        { v: ev.half, s: 0 },
-        { v: ev.minute, s: 0 },
-        { v: ev.remaining, s: 5 },
-        { v: ev.label, s: ev.type === 'goal' ? 6 : 0 },
-        { v: ev.player, s: 0 },
-        { v: ev.other, s: 0 },
-        { v: ev.detail, s: 0 },
-        { v: ev.note, s: 0 }
-      ]);
-    });
-
-    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="5">
-    <font><sz val="11"/><name val="Calibri"/><color rgb="FF0F172A"/></font>
-    <font><b/><sz val="14"/><name val="Calibri"/><color rgb="FF0F172A"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF15803D"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFB91C1C"/></font>
-  </fonts>
-  <fills count="5">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0F172A"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
-  </fills>
-  <borders count="2">
-    <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border>
-      <left style="thin"><color rgb="FFCBD5E1"/></left>
-      <right style="thin"><color rgb="FFCBD5E1"/></right>
-      <top style="thin"><color rgb="FFCBD5E1"/></top>
-      <bottom style="thin"><color rgb="FFCBD5E1"/></bottom>
-    </border>
-  </borders>
-  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="8">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>
-    <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-  </cellXfs>
-</styleSheet>`;
-
+  function buildXlsxBytes(sheets) {
     const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  ${sheets
+    .map(
+      (_s, i) =>
+        `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+    )
+    .join('\n  ')}
 </Types>`;
 
     const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1291,36 +1449,392 @@
     const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Resumen" sheetId="1" r:id="rId1"/>
-    <sheet name="Jugadores" sheetId="2" r:id="rId2"/>
-    <sheet name="Cronología" sheetId="3" r:id="rId3"/>
+    ${sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('\n    ')}
   </sheets>
 </workbook>`;
 
     const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
-  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
-  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${sheets
+    .map(
+      (_s, i) =>
+        `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`
+    )
+    .join('\n  ')}
+  <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
 
-    const sheet1 = buildWorksheetXml(resumenRows, [34, 28, 28]);
-    const sheet2 = buildWorksheetXml(
-      playerRowsXml,
-      [8, 20, 14, 11, 10, 9, 7, 8, 11, 10, 11, 9, 9, 10, 10, 9, 9, 10, 9, 9, 9, 9, 10, 8, 9, 10]
-    );
-    const sheet3 = buildWorksheetXml(timelineRowsXml, [12, 18, 14, 22, 20, 20, 38, 24]);
-
-    const xlsxBytes = buildZipStore([
+    const zipEntries = [
       { name: '[Content_Types].xml', content: contentTypesXml },
       { name: '_rels/.rels', content: rootRelsXml },
       { name: 'xl/workbook.xml', content: workbookXml },
       { name: 'xl/_rels/workbook.xml.rels', content: workbookRelsXml },
-      { name: 'xl/styles.xml', content: stylesXml },
-      { name: 'xl/worksheets/sheet1.xml', content: sheet1 },
-      { name: 'xl/worksheets/sheet2.xml', content: sheet2 },
-      { name: 'xl/worksheets/sheet3.xml', content: sheet3 }
+      { name: 'xl/styles.xml', content: buildExcelStylesXml() }
+    ];
+    sheets.forEach((s, i) => {
+      zipEntries.push({ name: `xl/worksheets/sheet${i + 1}.xml`, content: s.xml });
+    });
+
+    return buildZipStore(zipEntries);
+  }
+
+  function buildExcelPlayerSheet(titleBanner, rows, team, options) {
+    const isSeason = Boolean(options && options.isSeason);
+    const col4Label = isSeason ? 'PJ' : 'Rol';
+    const col5Label = isSeason ? 'Camb.' : 'Min.';
+    const col6Label = isSeason ? 'Min.' : 'Camb.';
+    const groupRow = [
+      { v: 'JUGADOR', s: XS.GRP_JUGADOR }, { v: '', s: XS.GRP_JUGADOR }, { v: '', s: XS.GRP_JUGADOR }, { v: '', s: XS.GRP_JUGADOR },
+      { v: 'PARTICIPACIÓN', s: XS.GRP_PARTICIPACION }, { v: '', s: XS.GRP_PARTICIPACION }, { v: '', s: XS.GRP_PARTICIPACION },
+      { v: 'GOL', s: XS.GRP_GOL }, { v: '', s: XS.GRP_GOL },
+      { v: 'CONTROL Y PASE', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL },
+      { v: 'TIRO', s: XS.GRP_TIRO }, { v: '', s: XS.GRP_TIRO }, { v: '', s: XS.GRP_TIRO },
+      { v: 'REGATE', s: XS.GRP_REGATE }, { v: '', s: XS.GRP_REGATE }, { v: '', s: XS.GRP_REGATE },
+      { v: 'DEFENSA', s: XS.GRP_DEFENSA }, { v: '', s: XS.GRP_DEFENSA }, { v: '', s: XS.GRP_DEFENSA },
+      { v: 'DISCIPLINA Y PORTERÍA', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }
+    ];
+    const headers = [
+      'Dorsal', 'Jugador', 'Posición', col4Label, col5Label, col6Label, '+/-',
+      'Goles', 'Asist.', 'P. OK', 'P. Fall.', '% Pase', 'Pérd.',
+      'T. Pta.', 'T. Fue.', '% Tiro', 'Reg. OK', 'Reg. F.', '% Reg.',
+      'Recup.', 'F. Com.', 'F. Rec.', 'TA', 'TR', 'Par.', 'Enc.'
+    ].map((h) => ({ v: h, s: XS.TH }));
+
+    const sheetRows = [
+      { h: 34, cells: [Object.assign({ v: titleBanner, s: XS.BANNER }), ...Array(25).fill({ v: '', s: XS.BANNER })] },
+      { h: 24, cells: groupRow },
+      { h: 32, cells: headers }
+    ];
+
+    rows.forEach((r, idx) => {
+      const z = idx % 2 === 1;
+      const nameC = z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD;
+      const txtC = z ? XS.ZEBRA_TEXT : XS.CELL;
+      const numC = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+      const pctC = z ? XS.ZEBRA_PCT : XS.PCT;
+      const pmC = r.plusMinus > 0
+        ? (z ? XS.ZEBRA_PM_POS : XS.PM_POS)
+        : r.plusMinus < 0
+        ? (z ? XS.ZEBRA_PM_NEG : XS.PM_NEG)
+        : (z ? XS.ZEBRA_PM_ZERO : XS.PM_ZERO);
+      const dorsalVal = Number(r.player.number);
+      const passTot = r.passesOk + r.passesFail;
+      const shotTot = r.shotsOn + r.shotsOff;
+      const dribTot = r.dribbleOk + r.dribbleFail;
+
+      sheetRows.push({
+        h: 23,
+        cells: [
+          { v: Number.isFinite(dorsalVal) ? dorsalVal : r.player.number, s: numC },
+          { v: r.player.name, s: nameC },
+          { v: r.player.position || '—', s: txtC },
+          { v: isSeason ? r.matchesPlayed : r.role, s: txtC },
+          { v: isSeason ? r.subsIn : global.FutsalTimer.formatElapsedClock(r.totalMs), s: numC },
+          { v: isSeason ? global.FutsalTimer.formatElapsedClock(r.totalMs) : r.subsIn, s: numC },
+          { v: r.plusMinus, s: pmC },
+          { v: r.goals, s: r.goals > 0 ? XS.EVT_GREEN : numC },
+          { v: r.assists, s: numC },
+          { v: r.passesOk, s: numC },
+          { v: r.passesFail, s: numC },
+          { v: passTot > 0 ? r.passesOk / passTot : 0, s: pctC },
+          { v: r.turnovers, s: numC },
+          { v: r.shotsOn, s: numC },
+          { v: r.shotsOff, s: numC },
+          { v: shotTot > 0 ? r.shotsOn / shotTot : 0, s: pctC },
+          { v: r.dribbleOk, s: numC },
+          { v: r.dribbleFail, s: numC },
+          { v: dribTot > 0 ? r.dribbleOk / dribTot : 0, s: pctC },
+          { v: r.recoveries, s: numC },
+          { v: r.foulsCommitted, s: numC },
+          { v: r.foulsReceived, s: numC },
+          { v: r.yellow, s: r.yellow > 0 ? XS.EVT_AMBER : numC },
+          { v: r.red, s: r.red > 0 ? XS.EVT_RED : numC },
+          { v: r.saves, s: numC },
+          { v: r.goalsConceded, s: numC }
+        ]
+      });
+    });
+
+    const tPassTot = team.passesOk + team.passesFail;
+    const tShotTot = team.shotsOn + team.shotsOff;
+    const tDribTot = team.dribbleOk + team.dribbleFail;
+    const totSubs = rows.reduce((a, r) => a + r.subsIn, 0);
+    const totAst = rows.reduce((a, r) => a + r.assists, 0);
+    const totFCom = rows.reduce((a, r) => a + r.foulsCommitted, 0);
+    const totFRec = rows.reduce((a, r) => a + r.foulsReceived, 0);
+    const totConc = isSeason ? rows.reduce((a, r) => a + r.goalsConceded, 0) : team.goalsAgainst;
+
+    sheetRows.push({
+      h: 26,
+      cells: [
+        { v: '—', s: XS.TOTAL_NUM },
+        { v: 'TOTAL EQUIPO', s: XS.TOTAL_TEXT },
+        { v: `${rows.length} jug.`, s: XS.TOTAL_TEXT },
+        { v: isSeason ? (options.playedMatches || '—') : '—', s: XS.TOTAL_NUM },
+        { v: isSeason ? totSubs : '—', s: XS.TOTAL_NUM },
+        { v: isSeason ? '—' : totSubs, s: XS.TOTAL_NUM },
+        { v: team.goalsFor - team.goalsAgainst, s: XS.TOTAL_PM },
+        { v: team.goalsFor, s: XS.TOTAL_NUM },
+        { v: totAst, s: XS.TOTAL_NUM },
+        { v: team.passesOk, s: XS.TOTAL_NUM },
+        { v: team.passesFail, s: XS.TOTAL_NUM },
+        { v: tPassTot > 0 ? team.passesOk / tPassTot : 0, s: XS.TOTAL_PCT },
+        { v: team.turnovers, s: XS.TOTAL_NUM },
+        { v: team.shotsOn, s: XS.TOTAL_NUM },
+        { v: team.shotsOff, s: XS.TOTAL_NUM },
+        { v: tShotTot > 0 ? team.shotsOn / tShotTot : 0, s: XS.TOTAL_PCT },
+        { v: team.dribbleOk, s: XS.TOTAL_NUM },
+        { v: team.dribbleFail, s: XS.TOTAL_NUM },
+        { v: tDribTot > 0 ? team.dribbleOk / tDribTot : 0, s: XS.TOTAL_PCT },
+        { v: team.recoveries, s: XS.TOTAL_NUM },
+        { v: totFCom, s: XS.TOTAL_NUM },
+        { v: totFRec, s: XS.TOTAL_NUM },
+        { v: team.yellow, s: XS.TOTAL_NUM },
+        { v: team.red, s: XS.TOTAL_NUM },
+        { v: team.saves, s: XS.TOTAL_NUM },
+        { v: totConc, s: XS.TOTAL_NUM }
+      ]
+    });
+
+    return buildWorksheetXml(sheetRows, {
+      colWidths: [
+        8.5, 18, 11.5, 10, 9.5, 8.5, 7.5,
+        8, 8, 8.5, 8.5, 9, 8,
+        8.5, 8.5, 8.5, 8.5, 8.5, 8.5,
+        8.5, 8.5, 8.5, 6.5, 6.5, 7.5, 7.5
+      ],
+      merges: [
+        'A1:Z1', 'A2:D2', 'E2:G2', 'H2:I2', 'J2:M2',
+        'N2:P2', 'Q2:S2', 'T2:V2', 'W2:Z2'
+      ],
+      freeze: { xSplit: 2, ySplit: 3, topLeftCell: 'C4' },
+      showGridLines: false
+    });
+  }
+
+  function downloadMatchExcel(match) {
+    const data = buildMatchReport(match);
+    const { settings, team, excelGoalScorers, rows, timeline, durationMin, resultText } = data;
+    const isAwayXls = match.venue === 'away';
+    const ourFoulsTot = team.foulsAgainstH1 + team.foulsAgainstH2;
+    const oppFoulsTot = team.foulsForH1 + team.foulsForH2;
+    const passTot = team.passesOk + team.passesFail;
+    const shotTot = team.shotsOn + team.shotsOff;
+    const dribTot = team.dribbleOk + team.dribbleFail;
+    const passPct = pctNum(team.passesOk, passTot);
+    const shotPct = pctNum(team.shotsOn, shotTot);
+    const dribPct = pctNum(team.dribbleOk, dribTot);
+
+    const localName = isAwayXls ? (match.opponentName || 'Rival') : (settings.teamName || 'Nuestro Equipo');
+    const awayName = isAwayXls ? (settings.teamName || 'Nuestro Equipo') : (match.opponentName || 'Rival');
+    const localScore = isAwayXls ? team.goalsAgainst : team.goalsFor;
+    const awayScore = isAwayXls ? team.goalsFor : team.goalsAgainst;
+    const resultBadgeStyle = resultText === 'VICTORIA' ? XS.EVT_GREEN : resultText === 'DERROTA' ? XS.EVT_RED : XS.EVT_BLUE;
+    const scorersText = excelGoalScorers.length ? excelGoalScorers.join('   |   ') : 'Sin goles anotados';
+    const scorersRowHeight = Math.max(26, Math.ceil(scorersText.length / 64) * 16 + 10);
+    const notesText = String(match.notes || '').trim();
+
+    // Hoja 1: Resumen del partido (4 columnas simétricas centradas)
+    const resumenMerges = ['A1:D1', 'A2:D2', 'B4:C4', 'B6:D6'];
+    const resumenRows = [
+      { h: 36, cells: [{ v: 'FUTSAL LIVE · INFORME DE PARTIDO', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }] },
+      { h: 24, cells: [{ v: `${match.title}  ·  ${formatDisplayDate(match.date)}  ·  ${isAwayXls ? 'Visitante' : 'Local'}  ·  ${durationMin} min/parte`, s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }] },
+      { h: 10, cells: Array(4).fill({ v: '', s: XS.SPACER }) },
+      { h: 22, cells: [{ v: 'EQUIPO LOCAL', s: XS.SIDE_HDR }, { v: resultText, s: resultBadgeStyle }, { v: '', s: resultBadgeStyle }, { v: 'EQUIPO VISITANTE', s: XS.SIDE_HDR }] },
+      { h: 38, cells: [{ v: localName, s: XS.TEAM_NAME }, { v: localScore, s: XS.SCORE_NUM }, { v: awayScore, s: XS.SCORE_NUM }, { v: awayName, s: XS.TEAM_NAME }] },
+      { h: scorersRowHeight, cells: [{ v: 'Goleadores', s: XS.LABEL_SLATE }, { v: scorersText, s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }] }
+    ];
+    if (notesText) {
+      const notesHeight = Math.max(26, Math.ceil(notesText.length / 64) * 16 + 10);
+      resumenMerges.push(`B${resumenRows.length + 1}:D${resumenRows.length + 1}`);
+      resumenRows.push({ h: notesHeight, cells: [{ v: 'Notas del partido', s: XS.LABEL_SLATE }, { v: notesText, s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }] });
+    }
+
+    // Tira de 4 tarjetas KPI
+    resumenRows.push({ h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) });
+    resumenRows.push({
+      h: 22,
+      cells: [
+        { v: 'ACIERTO DE PASE', s: XS.KPI_HDR },
+        { v: 'TIROS A PUERTA', s: XS.KPI_HDR },
+        { v: 'RECUP. / PÉRDIDAS', s: XS.KPI_HDR },
+        { v: 'PARADAS PORTERO', s: XS.KPI_HDR }
+      ]
+    });
+    resumenRows.push({
+      h: 32,
+      cells: [
+        { v: passTot > 0 ? `${passPct}% (${team.passesOk}/${passTot})` : '0% (0/0)', s: XS.KPI_VAL },
+        { v: `${team.shotsOn}/${shotTot} (${shotPct}%)`, s: XS.KPI_VAL },
+        { v: `${team.recoveries} / ${team.turnovers}`, s: XS.KPI_VAL },
+        { v: team.saves, s: XS.KPI_VAL }
+      ]
+    });
+
+    // Bloque COMPARATIVA DEL ENCUENTRO
+    resumenRows.push({ h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) });
+    resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
+    resumenRows.push({
+      h: 26,
+      cells: [
+        { v: 'COMPARATIVA DEL ENCUENTRO', s: XS.SECTION_HDR },
+        { v: '', s: XS.SECTION_HDR },
+        { v: settings.teamName || 'Nuestro Equipo', s: XS.TH },
+        { v: match.opponentName || 'Rival', s: XS.TH }
+      ]
+    });
+
+    const compRows = [
+      ['Goles totales', team.goalsFor, team.goalsAgainst, true],
+      ['Goles 1.ª Parte', team.goalsForH1, team.goalsAgainstH1, false],
+      ['Goles 2.ª Parte', team.goalsForH2, team.goalsAgainstH2, false],
+      ['Faltas 1.ª Parte', team.foulsAgainstH1, team.foulsForH1, false],
+      ['Faltas 2.ª Parte', team.foulsAgainstH2, team.foulsForH2, false],
+      ['Faltas totales', ourFoulsTot, oppFoulsTot, true],
+      ['Córners', team.cornersFor, team.cornersAgainst, false]
+    ];
+    compRows.forEach(([label, v1, v2, isEmph], idx) => {
+      const z = idx % 2 === 1;
+      const lblStyle = isEmph ? XS.EMPH_LABEL : z ? XS.ZEBRA_TEXT : XS.CELL;
+      const valStyle = isEmph ? XS.EMPH_VAL : z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+      resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
+      resumenRows.push({
+        h: 23,
+        cells: [
+          { v: label, s: lblStyle },
+          { v: '', s: lblStyle },
+          { v: v1, s: valStyle },
+          { v: v2, s: valStyle }
+        ]
+      });
+    });
+
+    // Bloque RENDIMIENTO DEL EQUIPO
+    resumenRows.push({ h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) });
+    resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
+    resumenRows.push({
+      h: 26,
+      cells: [
+        { v: 'RENDIMIENTO DEL EQUIPO', s: XS.SECTION_HDR },
+        { v: '', s: XS.SECTION_HDR },
+        { v: 'TOTAL', s: XS.TH },
+        { v: 'DETALLE', s: XS.TH }
+      ]
+    });
+
+    const teamMetrics = [
+      ['Pases acertados', team.passesOk, passTot > 0 ? `${passPct}% de acierto` : '—'],
+      ['Pases fallados', team.passesFail, passTot > 0 ? `de ${passTot} pases` : '—'],
+      ['Pérdidas de balón', team.turnovers, '—'],
+      ['Tiros a puerta', team.shotsOn, shotTot > 0 ? `${shotPct}% a puerta` : '—'],
+      ['Tiros fuera', team.shotsOff, shotTot > 0 ? `de ${shotTot} tiros` : '—'],
+      ['Regates con éxito', team.dribbleOk, dribTot > 0 ? `${dribPct}% de éxito` : '—'],
+      ['Regates fallados', team.dribbleFail, dribTot > 0 ? `de ${dribTot} regates` : '—'],
+      ['Recuperaciones', team.recoveries, '—'],
+      ['Paradas de portero', team.saves, '—'],
+      ['Tarjetas (Amarillas / Rojas)', `${team.yellow} / ${team.red}`, '—']
+    ];
+    teamMetrics.forEach(([label, val, detail], idx) => {
+      const z = idx % 2 === 1;
+      const lblStyle = z ? XS.ZEBRA_TEXT : XS.CELL;
+      const valStyle = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+      resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
+      resumenRows.push({
+        h: 23,
+        cells: [
+          { v: label, s: lblStyle },
+          { v: '', s: lblStyle },
+          { v: val, s: valStyle },
+          { v: detail, s: valStyle }
+        ]
+      });
+    });
+
+    const sheet1 = buildWorksheetXml(resumenRows, {
+      colWidths: [24, 24, 24, 24],
+      merges: resumenMerges,
+      showGridLines: false
+    });
+
+    // Hoja 2: Jugadores
+    const sheet2 = buildExcelPlayerSheet(
+      `ESTADÍSTICAS POR JUGADOR  ·  ${match.title} vs ${match.opponentName}`,
+      rows,
+      team,
+      { isSeason: false }
+    );
+
+    // Hoja 3: Cronología
+    const tlMerges = ['A1:F1'];
+    const tlRows = [
+      { h: 34, cells: [{ v: `CRONOLOGÍA DEL PARTIDO  ·  ${match.title}  (${settings.teamName} vs ${match.opponentName})`, s: XS.BANNER }, ...Array(5).fill({ v: '', s: XS.BANNER })] },
+      { h: 28, cells: ['Minuto', 'Reloj', 'Evento', 'Protagonista', 'Asist. / Sale', 'Detalle'].map((h) => ({ v: h, s: XS.TH })) }
+    ];
+
+    if (timeline.length === 0) {
+      tlMerges.push('A3:F3');
+      tlRows.push({ h: 26, cells: [{ v: 'No hay eventos registrados en la cronología de este partido.', s: XS.CELL }, ...Array(5).fill({ v: '', s: XS.CELL })] });
+    } else {
+      let currentHalf = 0;
+      let rowStripe = 0;
+      timeline.forEach((ev) => {
+        if (ev.halfNum !== currentHalf) {
+          currentHalf = ev.halfNum;
+          const rNum = tlRows.length + 1;
+          tlMerges.push(`A${rNum}:F${rNum}`);
+          tlRows.push({
+            h: 24,
+            cells: [{ v: currentHalf === 2 ? '2.ª PARTE' : '1.ª PARTE', s: XS.HALF_SEP }, ...Array(5).fill({ v: '', s: XS.HALF_SEP })]
+          });
+          rowStripe = 0;
+        }
+        const z = rowStripe % 2 === 1;
+        rowStripe += 1;
+        const cCenter = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+        const cText = z ? XS.ZEBRA_TEXT : XS.CELL;
+        const cDetail = z ? XS.ZEBRA_DETAIL : XS.DETAIL;
+        let evtStyle = cCenter;
+        if (ev.type === 'goal') evtStyle = XS.EVT_GREEN;
+        else if (ev.type === 'goal_conceded' || ev.type === 'card_red') evtStyle = XS.EVT_RED;
+        else if (ev.type === 'card_yellow' || ev.type === 'timeout') evtStyle = XS.EVT_AMBER;
+        else if (
+          ev.type === 'shot_on' ||
+          ev.type === 'dribble_ok' ||
+          ev.type === 'recovery' ||
+          ev.type === 'save' ||
+          ev.type === 'corner_for' ||
+          ev.type === 'foul_for'
+        ) {
+          evtStyle = XS.EVT_BLUE;
+        } else if (ev.type === 'sub') {
+          evtStyle = XS.EVT_SLATE;
+        }
+
+        tlRows.push({
+          h: 24,
+          cells: [
+            { v: ev.clockSec, s: cCenter },
+            { v: ev.remaining, s: cCenter },
+            { v: stripHashFromNumber(ev.label), s: evtStyle },
+            { v: ev.excelPlayer, s: cText },
+            { v: ev.excelOther || '—', s: cText },
+            { v: stripHashFromNumber(ev.excelDetail) || '—', s: ev.excelDetail && ev.excelDetail !== '—' ? cDetail : cCenter }
+          ]
+        });
+      });
+    }
+
+    const sheet3 = buildWorksheetXml(tlRows, {
+      colWidths: [11, 11, 24, 22, 22, 26],
+      merges: tlMerges,
+      freeze: { xSplit: 0, ySplit: 2, topLeftCell: 'A3' },
+      showGridLines: false
+    });
+
+    const xlsxBytes = buildXlsxBytes([
+      { name: 'Resumen', xml: sheet1 },
+      { name: 'Jugadores', xml: sheet2 },
+      { name: 'Cronología', xml: sheet3 }
     ]);
 
     const filename = `partido_${match.title}_${match.opponentName}.xlsx`;
@@ -1346,53 +1860,143 @@
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
-  function openDownloadModal(match) {
-    if (!match) return;
-    const { openModal, closeModal, escapeHtml, showToast } = global.FutsalUIKit;
-    const teamName =
-      (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings && global.FutsalState.state.settings.teamName) ||
-      'Nuestro Equipo';
+  function getReportModalIconSvg(kind) {
+    const attrs = 'viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    if (kind === 'header') {
+      return `<svg ${attrs}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    }
+    if (kind === 'pdf') {
+      return `<svg ${attrs}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`;
+    }
+    if (kind === 'excel') {
+      return `<svg ${attrs}><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="9" x2="15" y2="21"/></svg>`;
+    }
+    if (kind === 'arrow') {
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+    }
+    if (kind === 'close') {
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+    }
+    return '';
+  }
 
-    const isAwayModal = match.venue === 'away';
-    const modalMatchLine = isAwayModal
-      ? `${escapeHtml(match.opponentName)} ${match.liveState.opponentScore} : ${match.liveState.teamScore} ${escapeHtml(teamName)}`
-      : `${escapeHtml(teamName)} ${match.liveState.teamScore} : ${match.liveState.opponentScore} ${escapeHtml(match.opponentName)}`;
+  function showExportFormatModal(opts) {
+    const { openModal, closeModal, showToast } = global.FutsalUIKit;
 
     openModal(`
-      <h3 class="modal-title">Descargar informe del partido</h3>
-      <p class="modal-desc">
-        <strong>${escapeHtml(match.title)}</strong> (${isAwayModal ? 'Visitante' : 'Local'}) · ${modalMatchLine}
-      </p>
-      <div class="modal-stack-actions">
-        <button type="button" class="btn btn-danger quick-pick-btn" id="btn-dl-pdf">
-          📄 Descargar en PDF (.pdf)
-        </button>
-        <button type="button" class="btn btn-success quick-pick-btn" id="btn-dl-excel">
-          📊 Descargar en Excel (.xlsx)
-        </button>
-        <button type="button" class="btn" id="btn-dl-cancel">Cancelar</button>
+      <div class="report-export-modal">
+        <div class="report-modal-head">
+          <div class="report-modal-title-wrap">
+            <span class="report-modal-icon">${getReportModalIconSvg('header')}</span>
+            <div>
+              <h3 class="modal-title" style="margin:0;">${opts.title}</h3>
+              <div class="report-modal-kicker">${opts.subtitle}</div>
+            </div>
+          </div>
+          <button type="button" class="report-modal-close" id="btn-report-close-x" aria-label="Cerrar">${getReportModalIconSvg('close')}</button>
+        </div>
+
+        <div class="report-modal-context">
+          ${opts.contextHtml}
+        </div>
+
+        <div class="report-format-list">
+          <button type="button" class="report-format-card is-pdf" id="btn-report-dl-pdf">
+            <span class="report-format-badge is-pdf">${getReportModalIconSvg('pdf')}</span>
+            <span class="report-format-info">
+              <span class="report-format-title">Informe en PDF <span class="report-ext-pill is-pdf">.pdf</span></span>
+              <span class="report-format-sub">${opts.pdfDesc}</span>
+            </span>
+            <span class="report-format-arrow">${getReportModalIconSvg('arrow')}</span>
+          </button>
+
+          <button type="button" class="report-format-card is-excel" id="btn-report-dl-excel">
+            <span class="report-format-badge is-excel">${getReportModalIconSvg('excel')}</span>
+            <span class="report-format-info">
+              <span class="report-format-title">Libro en Excel <span class="report-ext-pill is-excel">.xlsx</span></span>
+              <span class="report-format-sub">${opts.excelDesc}</span>
+            </span>
+            <span class="report-format-arrow">${getReportModalIconSvg('arrow')}</span>
+          </button>
+        </div>
+
+        <div class="report-modal-foot">
+          <button type="button" class="btn btn-sm report-cancel-btn" id="btn-report-cancel">Cerrar</button>
+        </div>
       </div>
     `);
 
-    const cancelBtn = document.getElementById('btn-dl-cancel');
-    const pdfBtn = document.getElementById('btn-dl-pdf');
-    const excelBtn = document.getElementById('btn-dl-excel');
+    const closeX = document.getElementById('btn-report-close-x');
+    const cancelBtn = document.getElementById('btn-report-cancel');
+    const pdfBtn = document.getElementById('btn-report-dl-pdf');
+    const excelBtn = document.getElementById('btn-report-dl-excel');
 
+    if (closeX) closeX.addEventListener('click', closeModal);
     if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
     if (pdfBtn) {
       pdfBtn.addEventListener('click', () => {
-        downloadMatchPDF(match);
+        opts.onPdf();
         closeModal();
-        showToast('📄 Informe PDF descargado');
+        showToast(opts.pdfToast);
       });
     }
     if (excelBtn) {
       excelBtn.addEventListener('click', () => {
-        downloadMatchExcel(match);
+        opts.onExcel();
         closeModal();
-        showToast('📊 Informe Excel (.xlsx) descargado');
+        showToast(opts.excelToast);
       });
     }
+  }
+
+  function openDownloadModal(match) {
+    if (!match) return;
+    const { escapeHtml, renderKitSVG } = global.FutsalUIKit;
+    const settings = (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings) || {};
+    const teamName = settings.teamName || 'Nuestro Equipo';
+    const isAwayModal =
+      global.FutsalState && typeof global.FutsalState.isMatchAway === 'function'
+        ? global.FutsalState.isMatchAway(match)
+        : match.venue === 'away';
+    const gf = (match.liveState && match.liveState.teamScore) || 0;
+    const ga = (match.liveState && match.liveState.opponentScore) || 0;
+    const leftSide = isAwayModal
+      ? { name: match.opponentName || 'Rival', shirt: match.opponentColor, shorts: match.opponentShortsColor || '#111827', score: ga, isClub: false }
+      : { name: teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, isClub: true };
+    const rightSide = isAwayModal
+      ? { name: teamName, shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, isClub: true }
+      : { name: match.opponentName || 'Rival', shirt: match.opponentColor, shorts: match.opponentShortsColor || '#111827', score: ga, isClub: false };
+
+    const kitFn = typeof renderKitSVG === 'function' ? renderKitSVG : () => '';
+    const resText = match.status === 'pre' ? 'Pendiente' : gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
+    const resCls = match.status === 'pre' ? 'is-draw' : gf > ga ? 'is-win' : gf < ga ? 'is-loss' : 'is-draw';
+
+    showExportFormatModal({
+      title: 'Descargar informe',
+      subtitle: `${escapeHtml(match.title)} · ${isAwayModal ? 'Visitante' : 'Local'} · ${formatDisplayDate(match.date)}`,
+      contextHtml: `
+        <div class="report-matchup-row">
+          <span class="report-team-side">
+            <span class="report-kit-chip ${leftSide.isClub ? 'is-club-kit' : ''}">${kitFn(leftSide.shirt, leftSide.shorts, 'kit-svg-sm')}</span>
+            <span class="report-team-name ${leftSide.isClub ? 'is-club-name' : ''}">${escapeHtml(leftSide.name)}</span>
+          </span>
+          <span class="report-score-center">
+            <strong class="report-score-pill">${leftSide.score} : ${rightSide.score}</strong>
+            <span class="report-res-tag ${resCls}">${resText}</span>
+          </span>
+          <span class="report-team-side is-right">
+            <span class="report-team-name ${rightSide.isClub ? 'is-club-name' : ''}">${escapeHtml(rightSide.name)}</span>
+            <span class="report-kit-chip ${rightSide.isClub ? 'is-club-kit' : ''}">${kitFn(rightSide.shirt, rightSide.shorts, 'kit-svg-sm')}</span>
+          </span>
+        </div>
+      `,
+      pdfDesc: 'Maquetación A4 lista para imprimir o compartir (estadísticas y acta)',
+      excelDesc: 'Libro editable con 3 hojas: Resumen, Jugadores y Cronología',
+      pdfToast: 'Informe PDF descargado',
+      excelToast: 'Informe Excel (.xlsx) descargado',
+      onPdf: () => downloadMatchPDF(match),
+      onExcel: () => downloadMatchExcel(match)
+    });
   }
 
   function computeSeasonRecord(matches) {
@@ -1427,84 +2031,175 @@
 
   function downloadSeasonPDF(dataset, matches) {
     const settings = (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings) || {};
+    const teamName = settings.teamName || 'Nuestro Equipo';
     const { team, rows } = dataset;
     const record = computeSeasonRecord(matches);
+    const pdfPct = (part, total) => (total > 0 ? `${pctNum(part, total)}%` : '—');
     const pdf = createPdfPageBuilder();
     const M = 32;
     const CW = pdf.W - M * 2;
 
     const DARK = '0.06 0.09 0.16';
     const MUTED = '0.28 0.34 0.42';
+    const MUTED_NUM = '0.58 0.63 0.70';
     const WHITE = '1 1 1';
     const GREEN = '0.08 0.50 0.24';
+    const GREEN_BG = '0.92 0.98 0.94';
     const RED = '0.72 0.11 0.11';
+    const RED_BG = '0.99 0.94 0.94';
+    const AMBER = '0.71 0.33 0.04';
     const BLUE = '0.15 0.39 0.92';
+    const VIOLET = '0.43 0.16 0.85';
+    const GOLD_TEXT = '0.81 0.66 0.31';
+    const GOLD_BOX = '0.84 0.72 0.42';
+    const GOLD_BORDER = '0.66 0.52 0.21';
     const BORDER = '0.80 0.84 0.88';
     const ZEBRA = '0.97 0.98 0.99';
 
-    const passPct = pctNum(team.passesOk, team.passesOk + team.passesFail);
-    const shotPct = pctNum(team.shotsOn, team.shotsOn + team.shotsOff);
-    const dribPct = pctNum(team.dribbleOk, team.dribbleOk + team.dribbleFail);
+    const passTot = team.passesOk + team.passesFail;
+    const shotTot = team.shotsOn + team.shotsOff;
+    const dribTot = team.dribbleOk + team.dribbleFail;
+    const passPct = pctNum(team.passesOk, passTot);
+    const shotPct = pctNum(team.shotsOn, shotTot);
+    const dribPct = pctNum(team.dribbleOk, dribTot);
     const goalDiff = team.goalsFor - team.goalsAgainst;
 
     pdf.newPage();
 
-    // Cabecera
+    // Cabecera superior con identidad del club en dorado mate
     pdf.rect(0, 0, pdf.W, 64, DARK);
-    pdf.text('FUTSAL LIVE · INFORME DE TEMPORADA', M, 24, 14, true, WHITE);
+    pdf.line(0, 64, pdf.W, 64, GOLD_BORDER, 1.4);
+
+    // Cuadrado de equipación en dorado mate oscuro
+    pdf.rect(M, 13, 38, 38, GOLD_BOX, GOLD_BORDER, 1.0);
+    pdf.drawKit(M + 19, 20, settings.shirtColor, settings.shortsColor);
+
+    pdf.text('FUTSAL LIVE · INFORME DE TEMPORADA', M + 48, 22, 8.2, true, '0.66 0.72 0.80');
+    pdf.text(teamName, M + 48, 39, 14, true, GOLD_TEXT, 'left', 420);
     pdf.text(
-      `${settings.teamName || 'Nuestro Equipo'}  |  ${record.played} partidos disputados  |  Generado ${new Date().toISOString().slice(0, 10)}`,
-      M,
-      44,
-      9.5,
+      `${record.played} ${record.played === 1 ? 'partido disputado' : 'partidos disputados'}  ·  Generado ${formatDisplayDate(new Date().toISOString().slice(0, 10))}`,
+      M + 48,
+      54,
+      8.5,
       false,
       '0.80 0.84 0.90'
     );
 
-    // Balance V-E-D arriba derecha
-    pdf.rect(pdf.W - M - 134, 18, 134, 26, BLUE);
-    pdf.text(`${record.wins}V · ${record.draws}E · ${record.losses}D`, pdf.W - M - 67, 35, 11, true, WHITE, 'center');
+    // Mini pastillas de balance V - E - D arriba derecha
+    const badgeW = 52;
+    const badgeGap = 6;
+    const bx0 = pdf.W - M - (badgeW * 3 + badgeGap * 2);
+    const pills = [
+      { label: `${record.wins} V`, bg: '0.09 0.26 0.16', border: '0.20 0.56 0.34', fg: '0.49 0.91 0.62' },
+      { label: `${record.draws} E`, bg: '0.15 0.19 0.28', border: '0.35 0.42 0.54', fg: '0.84 0.88 0.94' },
+      { label: `${record.losses} D`, bg: '0.29 0.10 0.12', border: '0.62 0.24 0.26', fg: '0.98 0.56 0.56' }
+    ];
+    pills.forEach((pl, idx) => {
+      const px = bx0 + idx * (badgeW + badgeGap);
+      pdf.rect(px, 18, badgeW, 28, pl.bg, pl.border, 0.8);
+      pdf.text(pl.label, px + badgeW / 2, 36, 10.5, true, pl.fg, 'center');
+    });
 
-    // KPIs de temporada
-    let y = 76;
-    const kpiW = (CW - 24) / 4;
+    // 4 Tarjetas KPI de temporada
+    let y = 74;
+    const kpiGap = 8;
+    const kpiW = (CW - kpiGap * 3) / 4;
     const kpis = [
       {
         title: 'GOLES (FAVOR / CONTRA)',
-        val: `${team.goalsFor} - ${team.goalsAgainst}`,
-        sub: `Dif: ${goalDiff > 0 ? '+' + goalDiff : goalDiff} · 1.ª: ${team.goalsForH1}-${team.goalsAgainstH1} · 2.ª: ${team.goalsForH2}-${team.goalsAgainstH2}`
+        val: `${team.goalsFor} / ${team.goalsAgainst}  (${goalDiff > 0 ? '+' + goalDiff : goalDiff})`,
+        sub: `1.ª P: ${team.goalsForH1}-${team.goalsAgainstH1}  ·  2.ª P: ${team.goalsForH2}-${team.goalsAgainstH2}`
       },
       {
         title: 'PASES (% ACIERTO)',
-        val: `${passPct}%`,
-        sub: `${team.passesOk} OK / ${team.passesFail} fall. · Pérdidas: ${team.turnovers}`
+        val: passTot > 0 ? `${passPct}%  (${team.passesOk}/${passTot})` : 'Sin registro',
+        sub: `Fallados: ${team.passesFail}  ·  Pérdidas: ${team.turnovers}`
       },
       {
-        title: 'TIROS (% A PUERTA)',
-        val: `${shotPct}%`,
-        sub: `${team.shotsOn} a puerta / ${team.shotsOff} fuera · Regates: ${dribPct}%`
+        title: 'TIROS Y REGATES',
+        val: shotTot > 0 ? `${team.shotsOn}/${shotTot} Tiros (${shotPct}%)` : '0 tiros registrados',
+        sub: dribTot > 0 ? `Regates: ${team.dribbleOk}/${dribTot} (${dribPct}%)` : 'Sin regates registrados'
       },
       {
-        title: 'DEFENSA Y DISCIPLINA',
-        val: `${team.recoveries} Rec · ${team.saves} Par`,
+        title: 'DEFENSA Y PORTERÍA',
+        val: `${team.recoveries} Rec. · ${team.saves} Par.`,
         sub: `Faltas: ${team.foulsAgainstH1 + team.foulsAgainstH2} nos. / ${team.foulsForH1 + team.foulsForH2} riv. · Córn: ${team.cornersFor}/${team.cornersAgainst}`
       }
     ];
 
     kpis.forEach((k, idx) => {
-      const x = M + idx * (kpiW + 8);
-      pdf.rect(x, y, kpiW, 54, ZEBRA, BORDER, 0.7);
-      pdf.text(k.title, x + 8, y + 14, 7.5, true, MUTED);
-      pdf.text(k.val, x + 8, y + 33, 13, true, DARK);
-      pdf.text(k.sub, x + 8, y + 46, 7.2, false, MUTED, 'left', kpiW - 14);
+      const x = M + idx * (kpiW + kpiGap);
+      pdf.rect(x, y, kpiW, 44, WHITE, BORDER, 0.7);
+      pdf.text(k.title, x + 8, y + 12, 7, true, MUTED);
+      pdf.text(k.val, x + 8, y + 27, 10, true, DARK, 'left', kpiW - 14);
+      pdf.text(k.sub, x + 8, y + 39, 7.2, false, MUTED, 'left', kpiW - 14);
     });
 
-    y += 68;
-    pdf.text('RENDIMIENTO POR JUGADOR (ACUMULADO DE TEMPORADA)', M, y, 10, true, DARK);
-    y += 8;
+    // Tira de 4 Líderes destacados
+    y += 52;
+    const pickTop = (metricFn, tieFn) => {
+      let best = null;
+      let bestVal = 0;
+      let bestTie = -Infinity;
+      rows.forEach((r) => {
+        if (!r.player || r.player.deleted) return;
+        const val = metricFn(r);
+        const tie = tieFn ? tieFn(r) : r.totalMs;
+        if (val > bestVal || (val === bestVal && val > 0 && tie > bestTie)) {
+          best = r;
+          bestVal = val;
+          bestTie = tie;
+        }
+      });
+      return bestVal > 0 ? { row: best, val: bestVal } : null;
+    };
+    const topScorer = pickTop((r) => r.goals, (r) => r.assists);
+    const topAssist = pickTop((r) => r.assists, (r) => r.goals);
+    const topMinutes = pickTop((r) => r.totalMs, (r) => r.matchesPlayed);
+    const topRec = pickTop((r) => r.recoveries, (r) => r.totalMs);
+
+    const leaders = [
+      {
+        title: 'MÁXIMO GOLEADOR',
+        accent: BLUE,
+        name: topScorer ? `${topScorer.row.player.number} ${topScorer.row.player.name}` : 'Sin goles',
+        stat: topScorer ? `${topScorer.val} ${topScorer.val === 1 ? 'gol' : 'goles'}` : '—'
+      },
+      {
+        title: 'MÁXIMO ASISTENTE',
+        accent: GREEN,
+        name: topAssist ? `${topAssist.row.player.number} ${topAssist.row.player.name}` : 'Sin asistencias',
+        stat: topAssist ? `${topAssist.val} asist.` : '—'
+      },
+      {
+        title: 'MÁS MINUTOS',
+        accent: DARK,
+        name: topMinutes ? `${topMinutes.row.player.number} ${topMinutes.row.player.name}` : 'Sin datos',
+        stat: topMinutes ? global.FutsalTimer.formatElapsedClock(topMinutes.val) : '—'
+      },
+      {
+        title: 'MÁS RECUPERACIONES',
+        accent: VIOLET,
+        name: topRec ? `${topRec.row.player.number} ${topRec.row.player.name}` : 'Sin datos',
+        stat: topRec ? `${topRec.val} rec.` : '—'
+      }
+    ];
+
+    leaders.forEach((ld, idx) => {
+      const lx = M + idx * (kpiW + kpiGap);
+      pdf.rect(lx, y, kpiW, 34, ZEBRA, BORDER, 0.7);
+      pdf.rect(lx, y, 3.2, 34, ld.accent);
+      pdf.text(ld.title, lx + 9, y + 12, 6.8, true, MUTED);
+      pdf.text(ld.name, lx + 9, y + 26, 9, true, DARK, 'left', kpiW - 58);
+      pdf.text(ld.stat, lx + kpiW - 8, y + 26, 8.8, true, ld.accent, 'right');
+    });
+
+    y += 48;
+    pdf.text('RENDIMIENTO POR JUGADOR (ACUMULADO DE TEMPORADA)', M, y, 9.8, true, DARK);
+    y += 7;
 
     const cols = [
-      { key: 'num', label: '#', w: 22, align: 'center' },
+      { key: 'num', label: 'Dor', w: 22, align: 'center' },
       { key: 'name', label: 'Jugador', w: 92, align: 'left' },
       { key: 'pj', label: 'PJ', w: 22, align: 'center' },
       { key: 'min', label: 'Min', w: 34, align: 'center' },
@@ -1532,38 +2227,51 @@
     cols[1].w += CW - usedW;
 
     const drawHeader = (topY) => {
-      pdf.rect(M, topY, CW, 18, DARK);
+      pdf.rect(M, topY, CW, 17, DARK);
       let cx = M;
       cols.forEach((col) => {
         const tx = col.align === 'center' ? cx + col.w / 2 : cx + 4;
-        pdf.text(col.label, tx, topY + 12, 7.5, true, WHITE, col.align);
+        pdf.text(col.label, tx, topY + 11.5, 7.5, true, WHITE, col.align);
         cx += col.w;
       });
-      return topY + 18;
+      return topY + 17;
     };
 
     const drawRow = (vals, topY, isTotal, isEven) => {
       const bg = isTotal ? '0.89 0.91 0.94' : isEven ? ZEBRA : WHITE;
-      pdf.rect(M, topY, CW, 16, bg, BORDER, 0.4);
+      const rowH = 15.5;
+      pdf.rect(M, topY, CW, rowH, bg, BORDER, 0.4);
       let cx = M;
       cols.forEach((col) => {
         const val = vals[col.key];
         let color = DARK;
-        if (col.key === 'pm' && typeof val === 'string') {
+        const isMutedZero =
+          !isTotal &&
+          col.key !== 'num' &&
+          col.key !== 'name' &&
+          (val === 0 || val === '0' || val === '—' || val === '00:00');
+        if (isMutedZero) {
+          color = MUTED_NUM;
+        } else if (col.key === 'pm' && typeof val === 'string') {
           if (val.startsWith('+')) color = GREEN;
           else if (val.startsWith('-')) color = RED;
+        } else if (col.key === 'ta' && Number(val) > 0) {
+          color = AMBER;
+        } else if (col.key === 'tr' && Number(val) > 0) {
+          color = RED;
         }
         const tx = col.align === 'center' ? cx + col.w / 2 : cx + 4;
-        pdf.text(String(val), tx, topY + 11, 7.5, isTotal || col.key === 'g' || col.key === 'num', color, col.align, col.w - 4);
+        const isBoldCell = isTotal || col.key === 'num' || ((col.key === 'g' || col.key === 'a') && Number(val) > 0);
+        pdf.text(String(val), tx, topY + 10.8, 7.5, isBoldCell, color, col.align, col.w - 4);
         cx += col.w;
       });
-      return topY + 16;
+      return topY + rowH;
     };
 
     y = drawHeader(y);
 
     rows.forEach((r, idx) => {
-      if (y + 18 > pdf.H - 36) {
+      if (y + 18 > pdf.H - 34) {
         pdf.newPage();
         y = 34;
         pdf.text('RENDIMIENTO POR JUGADOR (continuación)', M, y, 10, true, DARK);
@@ -1581,11 +2289,11 @@
           a: r.assists,
           pok: r.passesOk,
           pf: r.passesFail,
-          pp: pctNum(r.passesOk, r.passesOk + r.passesFail) + '%',
+          pp: pdfPct(r.passesOk, r.passesOk + r.passesFail),
           per: r.turnovers,
           son: r.shotsOn,
           sof: r.shotsOff,
-          sp: pctNum(r.shotsOn, r.shotsOn + r.shotsOff) + '%',
+          sp: pdfPct(r.shotsOn, r.shotsOn + r.shotsOff),
           dok: r.dribbleOk,
           df: r.dribbleFail,
           rec: r.recoveries,
@@ -1602,187 +2310,344 @@
       );
     });
 
-    const bytes = pdf.build();
+    // Fila Total Equipo
+    if (y + 18 > pdf.H - 34) {
+      pdf.newPage();
+      y = 34;
+      y = drawHeader(y);
+    }
+    const totAssists = rows.reduce((a, r) => a + r.assists, 0);
+    const totFc = rows.reduce((a, r) => a + r.foulsCommitted, 0);
+    const totFr = rows.reduce((a, r) => a + r.foulsReceived, 0);
+    const totTa = rows.reduce((a, r) => a + r.yellow, 0);
+    const totTr = rows.reduce((a, r) => a + r.red, 0);
+    y = drawRow(
+      {
+        num: '',
+        name: 'TOTAL EQUIPO',
+        pj: record.played,
+        min: '—',
+        pm: goalDiff > 0 ? `+${goalDiff}` : String(goalDiff),
+        g: team.goalsFor,
+        a: totAssists,
+        pok: team.passesOk,
+        pf: team.passesFail,
+        pp: pdfPct(team.passesOk, passTot),
+        per: team.turnovers,
+        son: team.shotsOn,
+        sof: team.shotsOff,
+        sp: pdfPct(team.shotsOn, shotTot),
+        dok: team.dribbleOk,
+        df: team.dribbleFail,
+        rec: team.recoveries,
+        fc: totFc,
+        fr: totFr,
+        ta: totTa,
+        tr: totTr,
+        par: team.saves,
+        enc: team.goalsAgainst
+      },
+      y,
+      true,
+      false
+    );
+
+    // Caja de glosario con explicación de +/-
+    const legendBoxH = 42;
+    if (y + 8 + legendBoxH > pdf.H - 28) {
+      pdf.newPage();
+      y = 34;
+    } else {
+      y += 8;
+    }
+    pdf.rect(M, y, CW, legendBoxH, ZEBRA, BORDER, 0.5);
+    pdf.text(
+      '+/- : Balance de goles con el jugador en pista (diferencia entre goles marcados y encajados mientras está en juego).',
+      M + 8,
+      y + 11.5,
+      7.4,
+      true,
+      DARK,
+      'left',
+      CW - 16
+    );
+    pdf.text(
+      'Ataque y pases: Dor = Dorsal · PJ = Partidos · G = Goles · A = Asistencias · P+/P- = Pases OK/Fall. · %P = % Pase · Per = Pérdidas · TP/TF = Tiro Puerta/Fuera · %T = % Tiro',
+      M + 8,
+      y + 23.5,
+      6.9,
+      false,
+      MUTED,
+      'left',
+      CW - 16
+    );
+    pdf.text(
+      'Regate y defensa: R+/R- = Regates OK/Fall. · Rec = Recuperaciones · FC/FR = Faltas Com./Rec. · TA/TR = Amarillas/Rojas · Par/Enc = Paradas/Encajados',
+      M + 8,
+      y + 35,
+      6.9,
+      false,
+      MUTED,
+      'left',
+      CW - 16
+    );
+    y += legendBoxH;
+
+    // Historial de partidos (en Página 1 si cabe, o en Página 2 cuando hay muchos encuentros)
+    const matchList = matches || [];
+    const matchRowH = 15;
+    const neededMatchBlockH = 18 + 16 + Math.max(1, matchList.length) * matchRowH;
+    if (y + 12 + neededMatchBlockH <= pdf.H - 28) {
+      y += 12;
+    } else {
+      pdf.newPage();
+      pdf.rect(0, 0, pdf.W, 44, DARK);
+      pdf.line(0, 44, pdf.W, 44, GOLD_BORDER, 1.2);
+      pdf.text(`HISTORIAL DE PARTIDOS · ${teamName}`, M, 27, 12, true, GOLD_TEXT);
+      pdf.text(`Partidos registrados: ${matchList.length}`, pdf.W - M, 27, 9, false, '0.80 0.84 0.90', 'right');
+      y = 54;
+    }
+
+    pdf.text('HISTORIAL DE PARTIDOS', M, y + 6, 9.5, true, DARK);
+    y += 12;
+
+    const mCols = [
+      { key: 'title', label: 'Jornada', w: 120, align: 'left' },
+      { key: 'date', label: 'Fecha', w: 74, align: 'center' },
+      { key: 'venue', label: 'Condición', w: 74, align: 'center' },
+      { key: 'opp', label: 'Rival', w: CW - 510, align: 'left' },
+      { key: 'status', label: 'Estado', w: 76, align: 'center' },
+      { key: 'gf', label: 'GF', w: 42, align: 'center' },
+      { key: 'gc', label: 'GC', w: 42, align: 'center' },
+      { key: 'res', label: 'Resultado', w: 82, align: 'center' }
+    ];
+
+    const drawMatchHeader = (topY) => {
+      pdf.rect(M, topY, CW, 16, DARK);
+      let cx = M;
+      mCols.forEach((col) => {
+        const tx = col.align === 'center' ? cx + col.w / 2 : cx + 5;
+        pdf.text(col.label, tx, topY + 11, 7.5, true, WHITE, col.align);
+        cx += col.w;
+      });
+      return topY + 16;
+    };
+
+    y = drawMatchHeader(y);
+
+    if (matchList.length === 0) {
+      pdf.rect(M, y, CW, 20, WHITE, BORDER, 0.4);
+      pdf.text('No hay partidos registrados todavía.', M + 8, y + 13, 8, false, MUTED);
+    } else {
+      matchList.forEach((m, idx) => {
+        if (y + matchRowH > pdf.H - 28) {
+          pdf.newPage();
+          y = 34;
+          y = drawMatchHeader(y);
+        }
+        const live = m.liveState || {};
+        const gf = live.teamScore || 0;
+        const ga = live.opponentScore || 0;
+        const isFin = m.status === 'finished';
+        const isLive = m.status !== 'finished' && m.status !== 'pre';
+        const resLabel = !isFin ? '—' : gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
+        const rowBg = !isFin
+          ? idx % 2 === 1
+            ? ZEBRA
+            : WHITE
+          : gf > ga
+          ? GREEN_BG
+          : gf < ga
+          ? RED_BG
+          : idx % 2 === 1
+          ? ZEBRA
+          : WHITE;
+        const resColor = !isFin ? MUTED_NUM : gf > ga ? GREEN : gf < ga ? RED : BLUE;
+
+        pdf.rect(M, y, CW, matchRowH, rowBg, BORDER, 0.4);
+        const rowVals = {
+          title: m.title,
+          date: formatDisplayDate(m.date),
+          venue: m.venue === 'away' ? 'Visitante' : 'Local',
+          opp: m.opponentName || 'Rival',
+          status: isFin ? 'Finalizado' : m.status === 'pre' ? 'Pendiente' : 'En curso',
+          gf: m.status === 'pre' ? '—' : gf,
+          gc: m.status === 'pre' ? '—' : ga,
+          res: resLabel
+        };
+        let cx = M;
+        mCols.forEach((col) => {
+          const val = rowVals[col.key];
+          let fg = DARK;
+          if (col.key === 'res') fg = resColor;
+          else if (col.key === 'status' && isLive) fg = BLUE;
+          else if (val === '—') fg = MUTED_NUM;
+          const tx = col.align === 'center' ? cx + col.w / 2 : cx + 5;
+          pdf.text(String(val), tx, y + 10.5, 7.5, col.key === 'title' || col.key === 'res', fg, col.align, col.w - 6);
+          cx += col.w;
+        });
+        y += matchRowH;
+      });
+    }
+
+    // Numeración de pie de página en todas las páginas
+    const totalPages = pdf.pages.length;
+    for (let i = 0; i < totalPages; i += 1) {
+      const pageNumText = `Futsal Live · ${teamName} · Temporada · Página ${i + 1} de ${totalPages}`;
+      const bytesFoot = encodePdfText(pageNumText);
+      const yFoot = (pdf.H - (pdf.H - 14)).toFixed(2);
+      pdf.pages[i].push({
+        rawPrefix: `BT /F1 7.5 Tf 0.45 0.50 0.58 rg 1 0 0 1 ${M.toFixed(2)} ${yFoot} Tm (`,
+        textBytes: bytesFoot,
+        rawSuffix: ') Tj ET'
+      });
+    }
+
+    const bytes = pdf.buildPdfBytes();
     const safeTeam = (settings.teamName || 'equipo').replace(/\s+/g, '_');
     triggerBinaryDownload(bytes, `temporada_${safeTeam}_${new Date().toISOString().slice(0, 10)}.pdf`, 'application/pdf');
   }
 
   function downloadSeasonExcel(dataset, matches) {
     const settings = (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings) || {};
+    const teamName = settings.teamName || 'Nuestro Equipo';
     const { team, rows } = dataset;
     const record = computeSeasonRecord(matches);
-    const passPct = pctNum(team.passesOk, team.passesOk + team.passesFail);
-    const shotPct = pctNum(team.shotsOn, team.shotsOn + team.shotsOff);
-    const dribPct = pctNum(team.dribbleOk, team.dribbleOk + team.dribbleFail);
+    const passTot = team.passesOk + team.passesFail;
+    const shotTot = team.shotsOn + team.shotsOff;
+    const dribTot = team.dribbleOk + team.dribbleFail;
+    const passPct = pctNum(team.passesOk, passTot);
+    const shotPct = pctNum(team.shotsOn, shotTot);
+    const dribPct = pctNum(team.dribbleOk, dribTot);
+    const goalDiff = team.goalsFor - team.goalsAgainst;
 
-    // Hoja 1: Resumen Temporada
+    // Hoja 1: Resumen Temporada (4 columnas simétricas centradas)
+    const resumenMerges = ['A1:D1', 'A2:D2'];
+    const diffStyle = goalDiff > 0 ? XS.KPI_VAL_POS : goalDiff < 0 ? XS.KPI_VAL_NEG : XS.KPI_VAL;
     const resumenRows = [
-      [{ v: 'FUTSAL LIVE — ESTADÍSTICAS DE TEMPORADA', s: 1 }, { v: '', s: 1 }, { v: '', s: 1 }],
-      [{ v: 'Equipo', s: 3 }, { v: settings.teamName || 'Nuestro Equipo', s: 0 }, { v: '', s: 0 }],
-      [{ v: 'Partidos disputados', s: 3 }, { v: record.played, s: 5 }, { v: `${record.wins}V · ${record.draws}E · ${record.losses}D`, s: 0 }],
-      [{ v: 'Goles a favor / en contra', s: 3 }, { v: `${team.goalsFor} - ${team.goalsAgainst}`, s: 4 }, { v: `Dif: ${team.goalsFor - team.goalsAgainst >= 0 ? '+' : ''}${team.goalsFor - team.goalsAgainst}`, s: 0 }],
-      [{ v: '', s: 0 }],
-      [{ v: 'INDICADOR', s: 2 }, { v: 'VALOR', s: 2 }, { v: 'DETALLE', s: 2 }],
-      [{ v: 'Goles 1.ª Parte (F / C)', s: 0 }, { v: `${team.goalsForH1} - ${team.goalsAgainstH1}`, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Goles 2.ª Parte (F / C)', s: 0 }, { v: `${team.goalsForH2} - ${team.goalsAgainstH2}`, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Pases acertados', s: 0 }, { v: team.passesOk, s: 5 }, { v: `${passPct}% acierto`, s: 0 }],
-      [{ v: 'Pases fallados', s: 0 }, { v: team.passesFail, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Pérdidas de balón', s: 0 }, { v: team.turnovers, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Tiros a puerta', s: 0 }, { v: team.shotsOn, s: 5 }, { v: `${shotPct}% a puerta`, s: 0 }],
-      [{ v: 'Tiros fuera', s: 0 }, { v: team.shotsOff, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Regates con éxito', s: 0 }, { v: team.dribbleOk, s: 5 }, { v: `${dribPct}% éxito`, s: 0 }],
-      [{ v: 'Regates fallados', s: 0 }, { v: team.dribbleFail, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Recuperaciones', s: 0 }, { v: team.recoveries, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Paradas portero', s: 0 }, { v: team.saves, s: 5 }, { v: '', s: 0 }],
-      [{ v: 'Faltas cometidas (Nos.)', s: 0 }, { v: team.foulsAgainstH1 + team.foulsAgainstH2, s: 5 }, { v: `1.ª: ${team.foulsAgainstH1} · 2.ª: ${team.foulsAgainstH2}`, s: 0 }],
-      [{ v: 'Faltas rival', s: 0 }, { v: team.foulsForH1 + team.foulsForH2, s: 5 }, { v: `1.ª: ${team.foulsForH1} · 2.ª: ${team.foulsForH2}`, s: 0 }],
-      [{ v: 'Córners (Favor / Contra)', s: 0 }, { v: `${team.cornersFor} / ${team.cornersAgainst}`, s: 5 }, { v: '', s: 0 }]
+      { h: 36, cells: [{ v: 'FUTSAL LIVE · INFORME DE TEMPORADA', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }] },
+      { h: 24, cells: [{ v: `${teamName}  ·  ${record.played} partidos  (${record.wins}V · ${record.draws}E · ${record.losses}D)`, s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }] },
+      { h: 10, cells: Array(4).fill({ v: '', s: XS.SPACER }) },
+      {
+        h: 22,
+        cells: [
+          { v: 'PARTIDOS / RECORD', s: XS.KPI_HDR },
+          { v: 'GOLES FAVOR / CONTRA', s: XS.KPI_HDR },
+          { v: 'DIFERENCIA', s: XS.KPI_HDR },
+          { v: 'ACIERTO DE PASE', s: XS.KPI_HDR }
+        ]
+      },
+      {
+        h: 32,
+        cells: [
+          { v: `${record.played} PJ (${record.wins}V · ${record.draws}E · ${record.losses}D)`, s: XS.KPI_VAL },
+          { v: `${team.goalsFor} - ${team.goalsAgainst}`, s: XS.KPI_VAL },
+          { v: `${goalDiff > 0 ? '+' : ''}${goalDiff}`, s: diffStyle },
+          { v: passTot > 0 ? `${passPct}% (${team.passesOk}/${passTot})` : '0% (0/0)', s: XS.KPI_VAL }
+        ]
+      },
+      { h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) }
     ];
 
-    // Hoja 2: Jugadores
-    const playerHeaders = [
-      'Dorsal', 'Jugador', 'Demarcación', 'PJ', 'Cambios', 'Minutos', '+/-',
-      'Goles', 'Asist.', 'Pases OK', 'Pases Fall.', '% Pase', 'Pérdidas',
-      'Tiros Puerta', 'Tiros Fuera', '% Tiro', 'Reg. OK', 'Reg. Fall.', '% Regate',
-      'Recup.', 'F. Com.', 'F. Rec.', 'TA', 'TR', 'Paradas', 'Encaj.'
-    ].map((h) => ({ v: h, s: 2 }));
-
-    const playerRowsXml = [playerHeaders];
-    rows.forEach((r) => {
-      const pmStyle = r.plusMinus > 0 ? 6 : r.plusMinus < 0 ? 7 : 5;
-      playerRowsXml.push([
-        { v: r.player.number, s: 5 },
-        { v: r.player.name, s: 0 },
-        { v: r.player.position, s: 0 },
-        { v: r.matchesPlayed, s: 5 },
-        { v: r.subsIn, s: 5 },
-        { v: global.FutsalTimer.formatElapsedClock(r.totalMs), s: 5 },
-        { v: r.plusMinus > 0 ? `+${r.plusMinus}` : String(r.plusMinus), s: pmStyle },
-        { v: r.goals, s: 5 },
-        { v: r.assists, s: 5 },
-        { v: r.passesOk, s: 5 },
-        { v: r.passesFail, s: 5 },
-        { v: `${pctNum(r.passesOk, r.passesOk + r.passesFail)}%`, s: 5 },
-        { v: r.turnovers, s: 5 },
-        { v: r.shotsOn, s: 5 },
-        { v: r.shotsOff, s: 5 },
-        { v: `${pctNum(r.shotsOn, r.shotsOn + r.shotsOff)}%`, s: 5 },
-        { v: r.dribbleOk, s: 5 },
-        { v: r.dribbleFail, s: 5 },
-        { v: `${pctNum(r.dribbleOk, r.dribbleOk + r.dribbleFail)}%`, s: 5 },
-        { v: r.recoveries, s: 5 },
-        { v: r.foulsCommitted, s: 5 },
-        { v: r.foulsReceived, s: 5 },
-        { v: r.yellow, s: 5 },
-        { v: r.red, s: 5 },
-        { v: r.saves, s: 5 },
-        { v: r.goalsConceded, s: 5 }
-      ]);
+    resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
+    resumenRows.push({
+      h: 26,
+      cells: [
+        { v: 'INDICADOR DE TEMPORADA', s: XS.SECTION_HDR },
+        { v: '', s: XS.SECTION_HDR },
+        { v: 'TOTAL', s: XS.TH },
+        { v: 'DETALLE', s: XS.TH }
+      ]
     });
+
+    const seasonMetrics = [
+      ['Goles 1.ª Parte (Favor / Contra)', `${team.goalsForH1} - ${team.goalsAgainstH1}`, '—'],
+      ['Goles 2.ª Parte (Favor / Contra)', `${team.goalsForH2} - ${team.goalsAgainstH2}`, '—'],
+      ['Pases acertados', team.passesOk, passTot > 0 ? `${passPct}% de acierto` : '—'],
+      ['Pases fallados', team.passesFail, passTot > 0 ? `de ${passTot} pases` : '—'],
+      ['Pérdidas de balón', team.turnovers, '—'],
+      ['Tiros a puerta', team.shotsOn, shotTot > 0 ? `${shotPct}% a puerta` : '—'],
+      ['Tiros fuera', team.shotsOff, shotTot > 0 ? `de ${shotTot} tiros` : '—'],
+      ['Regates con éxito', team.dribbleOk, dribTot > 0 ? `${dribPct}% de éxito` : '—'],
+      ['Regates fallados', team.dribbleFail, dribTot > 0 ? `de ${dribTot} regates` : '—'],
+      ['Recuperaciones', team.recoveries, '—'],
+      ['Paradas de portero', team.saves, '—'],
+      ['Faltas cometidas (Nosotros)', team.foulsAgainstH1 + team.foulsAgainstH2, `1.ª: ${team.foulsAgainstH1} · 2.ª: ${team.foulsAgainstH2}`],
+      ['Faltas recibidas (Rival)', team.foulsForH1 + team.foulsForH2, `1.ª: ${team.foulsForH1} · 2.ª: ${team.foulsForH2}`],
+      ['Córners (Favor / Contra)', `${team.cornersFor} / ${team.cornersAgainst}`, '—'],
+      ['Tarjetas (Amarillas / Rojas)', `${team.yellow || 0} / ${team.red || 0}`, '—']
+    ];
+    seasonMetrics.forEach(([label, val, detail], idx) => {
+      const z = idx % 2 === 1;
+      const lblStyle = z ? XS.ZEBRA_TEXT : XS.CELL;
+      const valStyle = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+      resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
+      resumenRows.push({
+        h: 23,
+        cells: [
+          { v: label, s: lblStyle },
+          { v: '', s: lblStyle },
+          { v: val, s: valStyle },
+          { v: detail, s: valStyle }
+        ]
+      });
+    });
+
+    const sheet1 = buildWorksheetXml(resumenRows, {
+      colWidths: [24, 24, 24, 24],
+      merges: resumenMerges,
+      showGridLines: false
+    });
+
+    // Hoja 2: Jugadores
+    const sheet2 = buildExcelPlayerSheet(
+      `ESTADÍSTICAS DE TEMPORADA  ·  ${teamName}`,
+      rows,
+      team,
+      { isSeason: true, playedMatches: record.played }
+    );
 
     // Hoja 3: Partidos
-    const matchHeaders = ['Jornada', 'Fecha', 'Condición', 'Rival', 'Estado', 'Goles Favor', 'Goles Contra'].map((h) => ({ v: h, s: 2 }));
-    const matchRowsXml = [matchHeaders];
-    (matches || []).forEach((m) => {
+    const matchRows = [
+      { h: 34, cells: [{ v: `HISTORIAL DE PARTIDOS  ·  ${teamName}`, s: XS.BANNER }, ...Array(7).fill({ v: '', s: XS.BANNER })] },
+      { h: 28, cells: ['Jornada', 'Fecha', 'Condición', 'Rival', 'Estado', 'GF', 'GC', 'Resultado'].map((h) => ({ v: h, s: XS.TH })) }
+    ];
+    (matches || []).forEach((m, idx) => {
+      const z = idx % 2 === 1;
+      const cCenter = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+      const cText = z ? XS.ZEBRA_TEXT : XS.CELL;
       const live = m.liveState || {};
-      matchRowsXml.push([
-        { v: m.title, s: 0 },
-        { v: m.date, s: 5 },
-        { v: m.venue === 'away' ? 'Visitante' : 'Local', s: 5 },
-        { v: m.opponentName, s: 0 },
-        { v: m.status === 'finished' ? 'Finalizado' : m.status === 'pre' ? 'Pendiente' : 'En curso', s: 5 },
-        { v: live.teamScore || 0, s: 5 },
-        { v: live.opponentScore || 0, s: 5 }
-      ]);
+      const gf = live.teamScore || 0;
+      const ga = live.opponentScore || 0;
+      const isFin = m.status === 'finished';
+      const resLabel = !isFin ? '—' : gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
+      const resStyle = !isFin ? cCenter : gf > ga ? XS.EVT_GREEN : gf < ga ? XS.EVT_RED : XS.EVT_BLUE;
+      matchRows.push({
+        h: 24,
+        cells: [
+          { v: m.title, s: cText },
+          { v: formatDisplayDate(m.date), s: cCenter },
+          { v: m.venue === 'away' ? 'Visitante' : 'Local', s: cCenter },
+          { v: m.opponentName, s: cText },
+          { v: isFin ? 'Finalizado' : m.status === 'pre' ? 'Pendiente' : 'En curso', s: cCenter },
+          { v: gf, s: cCenter },
+          { v: ga, s: cCenter },
+          { v: resLabel, s: resStyle }
+        ]
+      });
     });
 
-    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="5">
-    <font><sz val="11"/><name val="Calibri"/><color rgb="FF0F172A"/></font>
-    <font><b/><sz val="14"/><name val="Calibri"/><color rgb="FF0F172A"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF15803D"/></font>
-    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFB91C1C"/></font>
-  </fonts>
-  <fills count="5">
-    <fill><patternFill patternType="none"/></fill>
-    <fill><patternFill patternType="gray125"/></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FF0F172A"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/></patternFill></fill>
-    <fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>
-  </fills>
-  <borders count="2">
-    <border><left/><right/><top/><bottom/><diagonal/></border>
-    <border>
-      <left style="thin"><color rgb="FFCBD5E1"/></left>
-      <right style="thin"><color rgb="FFCBD5E1"/></right>
-      <top style="thin"><color rgb="FFCBD5E1"/></top>
-      <bottom style="thin"><color rgb="FFCBD5E1"/></bottom>
-    </border>
-  </borders>
-  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="8">
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>
-    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"/>
-    <xf numFmtId="0" fontId="2" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1"/>
-    <xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>
-    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="3" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-    <xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>
-  </cellXfs>
-</styleSheet>`;
+    const sheet3 = buildWorksheetXml(matchRows, {
+      colWidths: [18, 14, 13, 24, 14, 9, 9, 14],
+      merges: ['A1:H1'],
+      freeze: { xSplit: 0, ySplit: 2, topLeftCell: 'A3' },
+      showGridLines: false
+    });
 
-    const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-</Types>`;
-
-    const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>`;
-
-    const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <sheets>
-    <sheet name="Resumen" sheetId="1" r:id="rId1"/>
-    <sheet name="Jugadores" sheetId="2" r:id="rId2"/>
-    <sheet name="Partidos" sheetId="3" r:id="rId3"/>
-  </sheets>
-</workbook>`;
-
-    const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
-  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
-  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`;
-
-    const sheet1 = buildWorksheetXml(resumenRows, [32, 20, 32]);
-    const sheet2 = buildWorksheetXml(
-      playerRowsXml,
-      [8, 20, 14, 7, 9, 10, 8, 8, 8, 10, 11, 9, 10, 12, 11, 9, 9, 10, 10, 9, 9, 9, 7, 7, 9, 9]
-    );
-    const sheet3 = buildWorksheetXml(matchRowsXml, [16, 14, 13, 24, 14, 14, 14]);
-
-    const xlsxBytes = buildZipStore([
-      { name: '[Content_Types].xml', content: contentTypesXml },
-      { name: '_rels/.rels', content: rootRelsXml },
-      { name: 'xl/workbook.xml', content: workbookXml },
-      { name: 'xl/_rels/workbook.xml.rels', content: workbookRelsXml },
-      { name: 'xl/styles.xml', content: stylesXml },
-      { name: 'xl/worksheets/sheet1.xml', content: sheet1 },
-      { name: 'xl/worksheets/sheet2.xml', content: sheet2 },
-      { name: 'xl/worksheets/sheet3.xml', content: sheet3 }
+    const xlsxBytes = buildXlsxBytes([
+      { name: 'Resumen', xml: sheet1 },
+      { name: 'Jugadores', xml: sheet2 },
+      { name: 'Partidos', xml: sheet3 }
     ]);
 
     const safeTeam = (settings.teamName || 'equipo').replace(/\s+/g, '_');
@@ -1794,47 +2659,33 @@
   }
 
   function openSeasonDownloadModal(dataset, matches) {
-    const { openModal, closeModal, escapeHtml, showToast } = global.FutsalUIKit;
-    const teamName =
-      (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings && global.FutsalState.state.settings.teamName) ||
-      'Nuestro Equipo';
+    const { escapeHtml, renderKitSVG } = global.FutsalUIKit;
+    const settings = (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings) || {};
+    const teamName = settings.teamName || 'Nuestro Equipo';
     const record = computeSeasonRecord(matches);
+    const kitFn = typeof renderKitSVG === 'function' ? renderKitSVG : () => '';
 
-    openModal(`
-      <h3 class="modal-title">Exportar estadísticas de temporada</h3>
-      <p class="modal-desc">
-        <strong>${escapeHtml(teamName)}</strong> · ${record.played} ${record.played === 1 ? 'partido' : 'partidos'} (${record.wins}V · ${record.draws}E · ${record.losses}D)
-      </p>
-      <div class="modal-stack-actions">
-        <button type="button" class="btn btn-danger quick-pick-btn" id="btn-season-dl-pdf">
-          📄 Descargar en PDF (.pdf)
-        </button>
-        <button type="button" class="btn btn-success quick-pick-btn" id="btn-season-dl-excel">
-          📊 Descargar en Excel (.xlsx)
-        </button>
-        <button type="button" class="btn" id="btn-season-dl-cancel">Cancelar</button>
-      </div>
-    `);
-
-    const cancelBtn = document.getElementById('btn-season-dl-cancel');
-    const pdfBtn = document.getElementById('btn-season-dl-pdf');
-    const excelBtn = document.getElementById('btn-season-dl-excel');
-
-    if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
-    if (pdfBtn) {
-      pdfBtn.addEventListener('click', () => {
-        downloadSeasonPDF(dataset, matches);
-        closeModal();
-        showToast('📄 Informe de temporada PDF descargado');
-      });
-    }
-    if (excelBtn) {
-      excelBtn.addEventListener('click', () => {
-        downloadSeasonExcel(dataset, matches);
-        closeModal();
-        showToast('📊 Informe de temporada Excel (.xlsx) descargado');
-      });
-    }
+    showExportFormatModal({
+      title: 'Exportar estadísticas',
+      subtitle: 'Resumen acumulado de la temporada',
+      contextHtml: `
+        <div class="report-season-row">
+          <span class="report-team-side">
+            <span class="report-kit-chip is-club-kit">${kitFn(settings.shirtColor, settings.shortsColor, 'kit-svg-sm')}</span>
+            <span class="report-team-name is-club-name">${escapeHtml(teamName)}</span>
+          </span>
+          <span class="report-season-meta">
+            ${record.played} ${record.played === 1 ? 'partido' : 'partidos'} · ${record.wins}V · ${record.draws}E · ${record.losses}D
+          </span>
+        </div>
+      `,
+      pdfDesc: 'Documento A4 con balance global y tabla por jugador',
+      excelDesc: 'Libro editable con 3 hojas: Resumen, Jugadores y Partidos',
+      pdfToast: 'Informe de temporada PDF descargado',
+      excelToast: 'Informe de temporada Excel (.xlsx) descargado',
+      onPdf: () => downloadSeasonPDF(dataset, matches),
+      onExcel: () => downloadSeasonExcel(dataset, matches)
+    });
   }
 
   global.FutsalReport = {

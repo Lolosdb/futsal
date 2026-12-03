@@ -42,7 +42,7 @@ body {
   color: var(--text-inverse);
   border-bottom: 1px solid var(--border-dark);
   flex-shrink: 0;
-  min-height: 52px;
+  min-height: 54px;
 }
 
 .brand-chip {
@@ -61,14 +61,16 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 190px;
+  color: #CFA94E;
 }
 
 .brand-chip .kit-mini {
   width: 32px;
   height: 32px;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface-muted);
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(145deg, #E2CA89 0%, #C9A652 100%);
+  border: 1.5px solid #A88435;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -100,13 +102,16 @@ body {
   color: #E2E8F0;
   font-family: inherit;
   font-weight: 700;
-  font-size: 0.84rem;
-  padding: 6px 13px;
-  min-height: 32px;
+  font-size: 0.85rem;
+  padding: 6px 14px;
+  min-height: 38px;
   border-radius: var(--radius-pill);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -131,22 +136,22 @@ body {
 }
 
 .nav-actions .btn-sm {
-  min-height: 32px;
-  padding: 4px 11px;
+  min-height: 38px;
+  padding: 6px 13px;
   border-radius: var(--radius-pill);
 }
 
 .nav-passes-toggle {
   display: none;
   appearance: none;
-  min-height: 32px;
-  padding: 4px 11px;
+  min-height: 38px;
+  padding: 6px 13px;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.08);
   color: #CBD5E1;
   font-family: inherit;
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   font-weight: 800;
   white-space: nowrap;
   cursor: pointer;
@@ -177,17 +182,17 @@ body {
 .nav-close-btn {
   display: none;
   appearance: none;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
   padding: 0;
   border-radius: var(--radius-pill);
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: rgba(255, 255, 255, 0.1);
   color: #F8FAFC;
   font-family: inherit;
-  font-size: 0.9rem;
+  font-size: 0.96rem;
   font-weight: 800;
   align-items: center;
   justify-content: center;
@@ -250,10 +255,10 @@ body {
   background: rgba(255, 255, 255, 0.08);
   color: #E2E8F0;
   font-family: inherit;
-  width: 34px;
-  min-width: 34px;
-  height: 32px;
-  min-height: 32px;
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
   padding: 0;
   border-radius: var(--radius-pill);
   cursor: pointer;
@@ -315,12 +320,12 @@ body {
   flex-direction: column;
 }
 
-/* Vista Partido en Vivo sin scroll externo en tablet (lienzo pizarra sobrio) */
+/* Vista Partido en Vivo sin scroll externo en tablet (lienzo táctico oscuro) */
 #view-live.active {
-  padding: 6px 8px 8px;
-  gap: 7px;
+  padding: 7px 10px 9px;
+  gap: 8px;
   overflow: hidden;
-  background: linear-gradient(180deg, var(--bg-live-canvas-start) 0%, var(--bg-live-canvas-end) 100%);
+  background: radial-gradient(circle at 22% 0%, #192A4B 0%, var(--bg-live-canvas-start) 52%, var(--bg-live-canvas-end) 100%);
 }
 
 /* Cabecera del partido en vivo (sin doble marco: tarjetas apoyadas directo sobre el lienzo) */
@@ -335,14 +340,16 @@ body {
   padding: 0;
   box-shadow: none;
   flex-shrink: 0;
+  min-width: 0;
 }
 
 /* Cuerpo 3 columnas: Izquierda (Pista + Banquillo), Centro (Equipo Global), Derecha (Ataque + Defensa) */
 .live-grid {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: minmax(275px, 1.02fr) minmax(134px, 0.44fr) minmax(360px, 1.54fr);
+  grid-template-columns: minmax(272px, 1fr) minmax(170px, 0.52fr) minmax(350px, 1.48fr);
   grid-template-areas: "players global actions";
   gap: 8px 10px;
 }
@@ -355,17 +362,19 @@ body {
   grid-area: players;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
+  min-width: 0;
 }
 
 .live-col-actions {
   grid-area: actions;
   position: relative;
   display: grid;
-  grid-template-rows: 1.45fr 1fr;
-  gap: 10px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
   min-height: 0;
+  min-width: 0;
 }
 
 .live-col-global {
@@ -373,6 +382,7 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
 }
 
 /* Vistas secundarias (Plantilla, Partidos, Cronología, Estadísticas) */
@@ -420,11 +430,24 @@ body {
   gap: 12px;
 }
 
+/* Tablets más estrechas en vivo */
+@media (max-width: 1020px) and (min-height: 541px) {
+  .live-header {
+    padding: 0;
+    gap: 6px;
+  }
+
+  .live-grid {
+    grid-template-columns: minmax(240px, 1fr) minmax(152px, 0.52fr) minmax(265px, 1.38fr);
+    gap: 8px;
+  }
+}
+
 /* Adaptación para Smartphone Android/iOS en horizontal (pantalla baja <= 540px) */
 @media (max-height: 540px) and (orientation: landscape) {
   .top-nav {
-    min-height: 40px;
-    padding: 4px 10px;
+    min-height: 44px;
+    padding: 5px 10px;
     gap: 8px;
   }
 
@@ -434,16 +457,23 @@ body {
 
   .nav-tab {
     padding: 4px 10px;
-    min-height: 26px;
+    min-height: 32px;
     font-size: 0.78rem;
   }
 
-  .offline-pill,
   .nav-passes-toggle,
   .nav-actions .btn-sm {
-    min-height: 26px;
-    padding: 2px 9px;
-    font-size: 0.72rem;
+    min-height: 32px;
+    padding: 3px 10px;
+    font-size: 0.74rem;
+  }
+
+  .offline-pill,
+  .nav-close-btn {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
   }
 
   #view-live.active {
@@ -460,7 +490,7 @@ body {
   .live-grid {
     flex: 1;
     min-height: 0;
-    grid-template-columns: minmax(230px, 1.04fr) minmax(106px, 0.44fr) minmax(280px, 1.52fr);
+    grid-template-columns: minmax(216px, 1fr) minmax(132px, 0.5fr) minmax(265px, 1.48fr);
     gap: 5px 6px;
     align-items: stretch;
   }
@@ -474,7 +504,7 @@ body {
   }
 
   .live-col-actions {
-    grid-template-rows: 1.42fr 1fr;
+    grid-template-rows: 1.48fr 1fr;
   }
 }
 
@@ -486,19 +516,6 @@ body {
   .live-grid {
     flex: 0 0 auto;
     min-height: 290px;
-  }
-}
-
-/* Tablets más estrechas en vivo */
-@media (max-width: 1020px) {
-  .live-header {
-    padding: 0;
-    gap: 6px;
-  }
-
-  .live-grid {
-    grid-template-columns: minmax(245px, 1.06fr) minmax(112px, 0.45fr) minmax(270px, 1.39fr);
-    gap: 8px;
   }
 }
 

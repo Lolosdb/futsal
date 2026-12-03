@@ -41,6 +41,39 @@
     return STATUS_META[key] || STATUS_META.active;
   }
 
+  function getSquadIconSvg(kind) {
+    const base =
+      'viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    if (kind === 'shirt') {
+      return `<svg ${base}><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23Z" /></svg>`;
+    }
+    if (kind === 'plus') {
+      return `<svg ${base}><path d="M5 12h14" /><path d="M12 5v14" /></svg>`;
+    }
+    if (kind === 'note') {
+      return `<svg ${base}><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z" /><path d="M15 3v4a2 2 0 0 0 2 2h4" /><path d="M8 13h8" /><path d="M8 17h5" /></svg>`;
+    }
+    if (kind === 'edit') {
+      return `<svg ${base}><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>`;
+    }
+    if (kind === 'trash') {
+      return `<svg ${base}><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>`;
+    }
+    return '';
+  }
+
+  function getKitJerseyOptions(settings) {
+    if (global.FutsalUIKit && typeof global.FutsalUIKit.getKitJerseyOptions === 'function') {
+      return global.FutsalUIKit.getKitJerseyOptions(settings);
+    }
+    return {
+      shirtColor: (settings && settings.shirtColor) || '#111827',
+      numberColor: '#C9A449',
+      gkShirtColor: '#FACC15',
+      gkNumberColor: '#111827'
+    };
+  }
+
   function buildSeasonStatsMap() {
     const matches = global.FutsalState.state.matches || [];
     const dataset = global.FutsalUIStats.buildStatsDataset(matches, { includeBaseline: true });
@@ -136,20 +169,21 @@
     const { settings, players } = global.FutsalState.state;
     const { escapeHtml, renderKitSVG, renderJerseySVG } = global.FutsalUIKit;
     const statsMap = buildSeasonStatsMap();
+    const kitOpts = getKitJerseyOptions(settings);
     const shortTag = (settings.teamShortName || '').trim();
     const summaryText = buildStatusSummaryText(players);
 
     container.innerHTML = `
       <div class="page-shell">
-        <!-- Cabecera compacta de Equipo -->
+        <!-- Cabecera unificada de Equipo -->
         <div class="card squad-hero-bar">
           <div class="squad-hero-identity">
-            <div class="squad-hero-kit">
+            <div class="squad-hero-kit is-club-kit">
               ${renderKitSVG(settings.shirtColor, settings.shortsColor, 'kit-svg-lg')}
             </div>
             <div class="squad-hero-meta">
               <div class="squad-hero-title-row">
-                <h2 style="margin:0;">${escapeHtml(settings.teamName)}</h2>
+                <h2 class="is-club-name" style="margin:0;">${escapeHtml(settings.teamName)}</h2>
                 ${shortTag ? `<span class="squad-short-pill">${escapeHtml(shortTag)}</span>` : ''}
               </div>
               <div class="match-card-sub">${summaryText} · Toca cualquier jugador para ver su ficha</div>
@@ -157,8 +191,8 @@
           </div>
 
           <div class="squad-hero-actions">
-            <button type="button" id="btn-open-locker" class="btn btn-dark">👕 Vestuario</button>
-            <button type="button" id="btn-open-add-player" class="btn btn-success">➕ Añadir Jugador</button>
+            <button type="button" id="btn-open-locker" class="btn btn-dark squad-locker-btn">${getSquadIconSvg('shirt')}<span>Vestuario</span></button>
+            <button type="button" id="btn-open-add-player" class="btn btn-primary squad-add-cta">${getSquadIconSvg('plus')}<span>Añadir Jugador</span></button>
           </div>
         </div>
 
@@ -166,7 +200,7 @@
         ${
           players.length === 0
             ? `<div class="card empty-matches-card">
-                <p class="empty-state-msg">No hay jugadores en la plantilla todavía. Pulsa <strong>➕ Añadir Jugador</strong> para crear tu primer jugador.</p>
+                <p class="empty-state-msg">No hay jugadores en la plantilla todavía. Pulsa <strong>Añadir Jugador</strong> para crear tu primer jugador.</p>
               </div>`
             : `<div class="roster-cards-grid">
                 ${players
@@ -192,31 +226,30 @@
 
                     return `
                       <button type="button" class="roster-card is-status-${st.key}" data-open-player="${p.id}">
-                        <div class="roster-card-top">
+                        <div class="roster-card-head">
                           <span class="roster-jersey-wrap" aria-label="Dorsal ${p.number}">
                             ${renderJerseySVG(p.number, {
                               isGoalkeeper: isGk,
-                              shirtColor: '#111827',
-                              numberColor: '#F5C542',
-                              gkShirtColor: '#FACC15',
-                              gkNumberColor: '#111827',
+                              shirtColor: kitOpts.shirtColor,
+                              numberColor: kitOpts.numberColor,
+                              gkShirtColor: kitOpts.gkShirtColor,
+                              gkNumberColor: kitOpts.gkNumberColor,
                               extraClass: 'jersey-svg-card'
                             })}
                           </span>
+                          <div class="roster-card-identity">
+                            <div class="roster-name-row">
+                              <span class="roster-player-name">${escapeHtml(p.name)}</span>
+                              ${p.isCaptain ? '<span class="captain-badge" title="Capitán">C</span>' : ''}
+                            </div>
+                            <div class="roster-meta-row">
+                              <span class="pos-badge is-pos-${posKey}">${escapeHtml(p.position)}</span>
+                              ${p.foot ? `<span class="roster-foot-tag">${escapeHtml(p.foot)}</span>` : ''}
+                            </div>
+                          </div>
                           <div class="roster-card-badges">
-                            ${hasNotes ? '<span class="roster-note-dot" title="Tiene notas del entrenador">📝</span>' : ''}
+                            ${hasNotes ? `<span class="roster-note-dot" title="Tiene notas del entrenador" aria-label="Tiene notas del entrenador">${getSquadIconSvg('note')}</span>` : ''}
                             <span class="status-badge ${st.badgeClass}">${st.label}</span>
-                          </div>
-                        </div>
-
-                        <div class="roster-card-body">
-                          <div class="roster-name-row">
-                            <span class="roster-player-name">${escapeHtml(p.name)}</span>
-                            ${p.isCaptain ? '<span class="captain-badge" title="Capitán">C</span>' : ''}
-                          </div>
-                          <div class="roster-meta-row">
-                            <span class="pos-badge is-pos-${posKey}">${escapeHtml(p.position)}</span>
-                            ${p.foot ? `<span class="roster-foot-tag">${escapeHtml(p.foot)}</span>` : ''}
                           </div>
                         </div>
 
@@ -233,7 +266,6 @@
                             <span>${metric3Label}</span>
                             <strong>${metric3Val}</strong>
                           </div>
-                          <span class="roster-card-arrow" aria-hidden="true">›</span>
                         </div>
                       </button>
                     `;
@@ -260,7 +292,9 @@
   }
 
   function renderPlayerDetailView(container, player) {
+    const { settings } = global.FutsalState.state;
     const { escapeHtml, renderJerseySVG } = global.FutsalUIKit;
+    const kitOpts = getKitJerseyOptions(settings);
     const st = getStatusMeta(player);
     const posKey = getPosKey(player.position);
     const isGk = posKey === 'gk';
@@ -313,8 +347,8 @@
           <div class="player-profile-topbar">
             <button type="button" id="btn-back-to-squad" class="btn-back-pill">← Volver a Equipo</button>
             <div class="player-profile-actions">
-              <button type="button" id="btn-edit-profile" class="btn btn-sm">✏️ Editar datos</button>
-              <button type="button" id="btn-delete-profile" class="btn btn-sm btn-danger-soft">🗑️ Borrar</button>
+              <button type="button" id="btn-edit-profile" class="btn btn-sm">${getSquadIconSvg('edit')}<span>Editar datos</span></button>
+              <button type="button" id="btn-delete-profile" class="btn btn-sm btn-danger-soft">${getSquadIconSvg('trash')}<span>Borrar</span></button>
             </div>
           </div>
 
@@ -323,10 +357,10 @@
               <span class="player-profile-jersey" aria-label="Dorsal ${player.number}">
                 ${renderJerseySVG(player.number, {
                   isGoalkeeper: isGk,
-                  shirtColor: '#111827',
-                  numberColor: '#F5C542',
-                  gkShirtColor: '#FACC15',
-                  gkNumberColor: '#111827',
+                  shirtColor: kitOpts.shirtColor,
+                  numberColor: kitOpts.numberColor,
+                  gkShirtColor: kitOpts.gkShirtColor,
+                  gkNumberColor: kitOpts.gkNumberColor,
                   extraClass: 'jersey-svg-profile'
                 })}
               </span>
@@ -562,8 +596,8 @@
       delBtn.addEventListener('click', () => {
         const hasHistory = global.FutsalState.hasPlayerHistory(player.id);
         const message = hasHistory
-          ? `#${player.number} ${player.name} ya tiene partidos o estadísticas registradas. Si lo borras aparecerá como "Jugador eliminado" en actas y estadísticas. Te recomendamos cambiar su estado a "Baja".`
-          : `Vas a eliminar a #${player.number} ${player.name} de la plantilla de forma definitiva.`;
+          ? `${player.number} ${player.name} ya tiene partidos o estadísticas registradas. Si lo borras aparecerá como "Jugador eliminado" en actas y estadísticas. Te recomendamos cambiar su estado a "Baja".`
+          : `Vas a eliminar a ${player.number} ${player.name} de la plantilla de forma definitiva.`;
 
         openConfirmModal({
           title: '¿Borrar jugador?',
@@ -587,7 +621,7 @@
         const updated = await global.FutsalState.setPlayerStatus(player.id, nextStatus);
         if (updated) {
           const meta = STATUS_META[nextStatus] || STATUS_META.active;
-          showToast(`#${updated.number} ${updated.name} → ${meta.label}`);
+          showToast(`${updated.number} ${updated.name} → ${meta.label}`);
         }
       });
     });
@@ -812,7 +846,7 @@
             global.FutsalState.getPlayerStatus(p) !== 'inactive'
         );
         if (duplicate) {
-          if (!confirm(`Ya existe #${duplicate.number} ${duplicate.name} con ese dorsal. ¿Guardar igualmente?`)) {
+          if (!confirm(`Ya existe ${duplicate.number} ${duplicate.name} con ese dorsal. ¿Guardar igualmente?`)) {
             return;
           }
         }

@@ -33,11 +33,15 @@
     timeout: '⏱️ Tiempo muerto'
   };
 
+  function stripHashFromNumber(str) {
+    return String(str || '').replace(/#(?=\d)/g, '');
+  }
+
   function formatPlayerTag(id) {
     if (!id) return '—';
     const pl = global.FutsalState.getPlayerById(id);
     if (!pl) return 'Jugador eliminado';
-    return `#${pl.number} ${pl.name}`;
+    return `${pl.number} ${pl.name}`;
   }
 
   function describeEvent(ev) {
@@ -61,9 +65,9 @@
       return 'Acción global de equipo';
     }
     if (ev.type === 'timeout') {
-      return ev.note ? escapeHtml(ev.note) : 'Tiempo muerto';
+      return ev.note ? escapeHtml(stripHashFromNumber(ev.note)) : 'Tiempo muerto';
     }
-    const note = ev.note ? ` · <em>${escapeHtml(ev.note)}</em>` : '';
+    const note = ev.note ? ` · <em>${escapeHtml(stripHashFromNumber(ev.note))}</em>` : '';
     return `<strong>${escapeHtml(formatPlayerTag(ev.playerId))}</strong>${note}`;
   }
 
@@ -165,7 +169,7 @@
                       <tr>
                         <td class="tabular-num col-minute"><strong>${global.FutsalTimer.formatMatchMinute(ev.half, ev.elapsedSec)}</strong></td>
                         <td class="tabular-num col-clock">${global.FutsalTimer.formatClock(ev.remainingMs)}</td>
-                        <td class="col-event"><strong>${EVENT_LABELS[ev.type] || ev.type}</strong></td>
+                        <td class="col-event"><strong>${escapeHtml(stripHashFromNumber(EVENT_LABELS[ev.type] || ev.label || ev.type))}</strong></td>
                         <td class="col-detail">${describeEvent(ev)}</td>
                         <td class="col-actions">
                           <div class="table-actions">
@@ -200,11 +204,11 @@
           ev.half === 2 ? '2.ª Parte' : '1.ª Parte',
           global.FutsalTimer.formatMatchMinute(ev.half, ev.elapsedSec),
           global.FutsalTimer.formatClock(ev.remainingMs),
-          EVENT_LABELS[ev.type] || ev.type,
+          stripHashFromNumber(EVENT_LABELS[ev.type] || ev.label || ev.type),
           formatPlayerTag(ev.playerId),
           ev.type === 'sub' ? formatPlayerTag(ev.playerInId) : formatPlayerTag(ev.assistPlayerId),
           ev.type === 'sub' ? formatPlayerTag(ev.playerOutId) : '',
-          ev.note || ''
+          stripHashFromNumber(ev.note || '')
         ]);
         global.FutsalExport.exportCSV(headers, rows, `acta_${match.title.replace(/\s+/g, '_')}.csv`);
         global.FutsalUIKit.showToast('Acta exportada a CSV');
@@ -244,7 +248,7 @@
         players
           .map(
             (p) =>
-              `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>#${p.number} ${escapeHtml(p.name)}</option>`
+              `<option value="${p.id}" ${p.id === selectedId ? 'selected' : ''}>${p.number} ${escapeHtml(p.name)}</option>`
           )
           .join('')
       );

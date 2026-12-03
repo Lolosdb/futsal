@@ -216,6 +216,49 @@
     return `<span>${n}</span>`;
   }
 
+  function getActionIconSvg(kind) {
+    const base =
+      'viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"';
+    switch (kind) {
+      case 'shot_on':
+        return `<svg ${base}><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22"/></svg>`;
+      case 'dribble_ok':
+        return `<svg ${base}><path d="M13.5 2.5L5.5 13h6l-1 8.5 8-10.5h-6l1-8.5z"/></svg>`;
+      case 'pass_ok':
+        return `<svg ${base}><path d="M4 14.5h13.5"/><path d="M13.5 10.5l4 4-4 4"/><path d="M5 7.5l2.5 2.5 5-5"/></svg>`;
+      case 'shot_off':
+        return `<svg ${base}><path d="M4 19V8h11v11"/><path d="M9 17L19.5 5"/><path d="M14.5 5h5v5"/></svg>`;
+      case 'dribble_fail':
+        return `<svg ${base}><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>`;
+      case 'pass_fail':
+        return `<svg ${base}><path d="M4 14.5h13.5"/><path d="M13.5 10.5l4 4-4 4"/><path d="M6 5l4 4M10 5L6 9"/></svg>`;
+      case 'goal':
+        return `<svg ${base}><circle cx="12" cy="12" r="9.5"/><polygon points="12,7.7 16.1,10.7 14.5,15.5 9.5,15.5 7.9,10.7" fill="currentColor" stroke="none"/><path d="M12 7.7V2.5M16.1 10.7l4.8-1.6M14.5 15.5l3.1 4.2M9.5 15.5l-3.1 4.2M7.9 10.7L3.1 9.1"/></svg>`;
+      case 'turnover':
+        return `<svg ${base}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none"/></svg>`;
+      case 'recovery':
+        return `<svg ${base}><path d="M12 2.5l7.5 3.2v5.8c0 4.8-3.2 8.7-7.5 10-4.3-1.3-7.5-5.2-7.5-10V5.7L12 2.5z"/><path d="M8.8 12.2l2.2 2.2 4.5-4.6"/></svg>`;
+      case 'save':
+        return `<svg ${base}><path d="M8 15.5l-2.8-2.6a1.4 1.4 0 0 1 2-2L8.5 12V6a1.4 1.4 0 0 1 2.8 0v4.5"/><path d="M11.3 5a1.4 1.4 0 0 1 2.8 0v5.5"/><path d="M14.1 6a1.4 1.4 0 0 1 2.8 0v5"/><path d="M16.9 8a1.3 1.3 0 0 1 2.6 0v5.5c0 2.8-1.6 4.5-4 4.5H8"/><rect x="7.5" y="18" width="10" height="3.5" rx="1"/></svg>`;
+      case 'goal_conceded':
+        return `<svg ${base}><path d="M3 19V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v13"/><path d="M6.8 5v14M10.3 5v14M13.7 5v14M17.2 5v14M3.5 9h17M3.5 13.5h17" stroke-width="1.15" opacity="0.6"/><circle cx="12.5" cy="13.5" r="3.2" fill="currentColor" stroke="none"/><path d="M6 17.5l3-1.8"/></svg>`;
+      case 'corner_for':
+        return `<svg ${base}><path d="M6 21V4"/><path d="M6 4.5l10 3.2L6 11z" fill="currentColor" fill-opacity="0.22"/><path d="M4 21h5.5"/><path d="M15 18l3.5-3.5M15 14.5h3.5V18"/></svg>`;
+      case 'corner_against':
+        return `<svg ${base}><path d="M6 21V4"/><path d="M6 4.5l10 3.2L6 11z" fill="currentColor" fill-opacity="0.22"/><path d="M4 21h5.5"/><path d="M18.5 14.5L15 18M15 14.5V18h3.5"/></svg>`;
+      case 'foul_for':
+        return `<svg ${base}><path d="M3.5 10.5H15a4.8 4.8 0 1 1-4.6 6.2L9 14H3.5v-3.5z"/><path d="M8 10.5v2"/><circle cx="15" cy="15.3" r="1.4" fill="currentColor" stroke="none"/><path d="M13.5 6.5V4M17.5 7.5L19 5.5M9.5 7.5L8 5.5"/></svg>`;
+      case 'foul_against':
+        return `<svg ${base}><path d="M3.5 10.5H15a4.8 4.8 0 1 1-4.6 6.2L9 14H3.5v-3.5z"/><path d="M8 10.5v2"/><circle cx="15" cy="15.3" r="1.4" fill="currentColor" stroke="none"/><path d="M15 3.5v3"/><circle cx="15" cy="8.3" r="1" fill="currentColor" stroke="none"/></svg>`;
+      case 'card':
+        return `<svg viewBox="0 0 24 24" width="22" height="22" fill="none"><rect x="10.5" y="3" width="9.5" height="14" rx="1.8" transform="rotate(10 15.25 10)" fill="#EF4444" stroke="#991B1B" stroke-width="1.6"/><rect x="4" y="6" width="9.5" height="14" rx="1.8" transform="rotate(-6 8.75 13)" fill="#FACC15" stroke="#92400E" stroke-width="1.6"/></svg>`;
+      case 'undo':
+        return `<svg ${base}><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
+      default:
+        return '';
+    }
+  }
+
   function getPhaseLabel(status) {
     if (status === 'pre' || status === 'half1') return '1.ª PARTE';
     if (status === 'halftime') return 'DESCANSO';
@@ -223,16 +266,54 @@
     return 'FINAL';
   }
 
+  function getLastActionDisplay(match) {
+    const stateApi = global.FutsalState;
+    if (!match || !stateApi) {
+      return { hasAction: false, actionTitle: 'Sin acciones', playerText: '—' };
+    }
+    if (typeof stateApi.getLastActionInfo === 'function') {
+      const info = stateApi.getLastActionInfo(match.id);
+      if (info && (info.actionTitle || info.label)) {
+        const stripHash = (s) => String(s || '').replace(/#(?=\d)/g, '');
+        return {
+          hasAction: true,
+          actionTitle: stripHash(info.actionTitle || info.label),
+          playerText: stripHash(info.playerText) || '—'
+        };
+      }
+      return { hasAction: false, actionTitle: 'Sin acciones', playerText: '—' };
+    }
+    const undoCount = typeof stateApi.getUndoCount === 'function' ? stateApi.getUndoCount(match.id) : 0;
+    if (undoCount > 0) {
+      return {
+        hasAction: true,
+        actionTitle: `${undoCount} acción${undoCount === 1 ? '' : 'es'}`,
+        playerText: `Registrada${undoCount === 1 ? '' : 's'}`
+      };
+    }
+    return { hasAction: false, actionTitle: 'Sin acciones', playerText: '—' };
+  }
+
   function updateLiveLightControls(container, match) {
     const live = match.liveState;
     const startBtn = container.querySelector('#btn-clock-start');
     const pauseBtn = container.querySelector('#btn-clock-pause');
     const undoBtn = container.querySelector('#btn-undo');
+    const lastActionCard = container.querySelector('#last-action-card');
+    const lastActionName = container.querySelector('#last-action-name');
+    const lastActionPlayer = container.querySelector('#last-action-player');
     const phaseMeta = container.querySelector('.meta-phase');
 
     if (startBtn) startBtn.disabled = Boolean(live.clock.running);
     if (pauseBtn) pauseBtn.disabled = !live.clock.running;
     if (undoBtn) undoBtn.disabled = global.FutsalState.getUndoCount(match.id) === 0;
+    if (lastActionCard) {
+      const lastAction = getLastActionDisplay(match);
+      lastActionCard.classList.toggle('has-action', lastAction.hasAction);
+      lastActionCard.classList.toggle('is-empty', !lastAction.hasAction);
+      if (lastActionName) lastActionName.textContent = lastAction.actionTitle;
+      if (lastActionPlayer) lastActionPlayer.textContent = lastAction.playerText;
+    }
     if (phaseMeta) phaseMeta.textContent = getPhaseLabel(match.status);
 
     container.querySelectorAll('[data-phase]').forEach((btn) => {
@@ -365,7 +446,7 @@
     if (!pinnedPlayer) {
       return '<span class="zone-hint">Toca acción - Elige jugador</span>';
     }
-    return `<span class="pinned-banner">1 TOQUE → #${pinnedPlayer.number} ${escapeHtml(pinnedPlayer.name)} <button type="button" class="btn-unpin" data-unpin-player="true" title="Soltar jugador (volver a 2 toques)">✕</button></span>`;
+    return `<span class="pinned-banner">1 TOQUE → ${pinnedPlayer.number} ${escapeHtml(pinnedPlayer.name)} <button type="button" class="btn-unpin" data-unpin-player="true" title="Soltar jugador (volver a 2 toques)">✕</button></span>`;
   }
 
   function bindUnpinButtons(container) {
@@ -385,14 +466,14 @@
       const pId = row.dataset.courtPlayer;
       const isPinned = pinnedId === pId;
       row.classList.toggle('pinned', isPinned);
-      const subline = row.querySelector('.player-subline');
-      if (subline) {
-        const existingPin = subline.querySelector('.pin-pill');
+      const pinTarget = row.querySelector('.gk-pin-line') || row.querySelector('.player-subline');
+      if (pinTarget) {
+        const existingPin = pinTarget.querySelector('.pin-pill');
         if (isPinned && !existingPin) {
           const span = document.createElement('span');
           span.className = 'pin-pill';
           span.textContent = '1 TOQUE';
-          subline.appendChild(span);
+          pinTarget.appendChild(span);
         } else if (!isPinned && existingPin) {
           existingPin.remove();
         }
@@ -425,7 +506,7 @@
         <div class="card empty-live-card">
           <h2>No hay ningún partido activo</h2>
           <p class="modal-desc">Crea un partido nuevo o abre uno existente desde la pestaña <strong>Partidos</strong>.</p>
-          <button class="btn btn-primary" id="btn-go-matches">Ir a Partidos</button>
+          <button type="button" class="btn btn-primary" id="btn-go-matches">Ir a Partidos</button>
         </div>
       `;
       const goBtn = container.querySelector('#btn-go-matches');
@@ -462,6 +543,9 @@
 
     renderedLiveMatchId = match.id;
     syncWakeLock();
+    if (state.multiSubMode) {
+      state.multiSubMode = false;
+    }
     const live = match.liveState;
     const settings = state.settings;
     const isFinished = match.status === 'finished';
@@ -473,6 +557,7 @@
     const remMs = global.FutsalTimer.getRemainingMs(live.clock);
     const playerStats = computeQuickPlayerStats(match);
     const undoCount = global.FutsalState.getUndoCount(match.id);
+    const lastAction = getLastActionDisplay(match);
     const pinnedPlayer = isFinished ? null : getValidPinnedPlayer(match);
 
     const phaseLabel = getPhaseLabel(match.status);
@@ -548,7 +633,7 @@
           else h1For += 1;
           const scorer = ev.playerId ? getPlayerById(ev.playerId) : null;
           const min = Math.floor((ev.elapsedSec || 0) / 60);
-          const scorerTxt = scorer ? `#${scorer.number} ${escapeHtml(scorer.name)}` : 'Gol';
+          const scorerTxt = scorer ? `${scorer.number} ${escapeHtml(scorer.name)}` : 'Gol';
           goalItems.push(`${scorerTxt} (${ev.half}.ª ${min}')`);
         } else if (ev.type === 'goal_conceded') {
           if (ev.half === 2) h2Ag += 1;
@@ -649,20 +734,22 @@
       <!-- CABECERA SUPERIOR (3 COLUMNAS COMPACTAS) -->
       <header class="live-header">
         <div class="live-header-grid">
-          <!-- IZQUIERDA: Jornada + Menú arriba, Reloj con iconos abajo -->
+          <!-- IZQUIERDA: Menú + Jornada arriba, Reloj con controles abajo -->
           <div class="header-col-left">
-            <div class="match-meta-badge">
+            <div class="live-top-bar">
               <button type="button" id="btn-live-menu" class="btn-live-menu" title="Abrir menú de navegación" aria-label="Abrir menú de navegación" aria-expanded="false" aria-controls="top-nav">
-                <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+                <svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
                   <path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13"/>
                 </svg>
               </button>
-              <div class="match-meta-info">
-                <span class="meta-dot-indicator" aria-hidden="true"></span>
-                <span class="meta-jornada">${escapeHtml(match.title)}</span>
-                <span class="meta-dot">·</span>
-                <span class="meta-phase">${phaseLabel}</span>
-                <span class="meta-paused-pill" id="meta-paused-pill" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
+              <div class="match-meta-badge">
+                <div class="match-meta-info">
+                  <span class="meta-dot-indicator" aria-hidden="true"></span>
+                  <span class="meta-jornada">${escapeHtml(match.title)}</span>
+                  <span class="meta-dot">·</span>
+                  <span class="meta-phase">${phaseLabel}</span>
+                  <span class="meta-paused-pill" id="meta-paused-pill" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
+                </div>
               </div>
             </div>
 
@@ -672,10 +759,10 @@
               </div>
               <div class="clock-divider" aria-hidden="true"></div>
               <div class="clock-buttons">
-                <button id="btn-clock-start" class="btn-clock-icon btn-clock-play btn-clock-lg" title="Iniciar reloj" aria-label="Iniciar reloj" ${live.clock.running ? 'disabled' : ''}>
+                <button type="button" id="btn-clock-start" class="btn-clock-icon btn-clock-play btn-clock-lg" title="Iniciar reloj" aria-label="Iniciar reloj" ${live.clock.running ? 'disabled' : ''}>
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 3l9 5-9 5V3z"/></svg>
                 </button>
-                <button id="btn-clock-pause" class="btn-clock-icon btn-clock-pause btn-clock-lg" title="Pausar reloj" aria-label="Pausar reloj" ${!live.clock.running ? 'disabled' : ''}>
+                <button type="button" id="btn-clock-pause" class="btn-clock-icon btn-clock-pause btn-clock-lg" title="Pausar reloj" aria-label="Pausar reloj" ${!live.clock.running ? 'disabled' : ''}>
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 3h3v10H4V3zm5 0h3v10H9V3z"/></svg>
                 </button>
               </div>
@@ -686,7 +773,7 @@
           <div class="match-scoreboard" title="Marcador (${isAway ? 'Visitante' : 'Local'}) y faltas de la ${activeHalf}.ª parte">
             <div class="scoreboard-grid">
               <div class="team-side team-home">
-                <div class="kit-badge">${renderKitSVG(leftSide.shirt, leftSide.shorts)}</div>
+                <div class="kit-badge ${!isAway ? 'is-club-kit' : ''}">${renderKitSVG(leftSide.shirt, leftSide.shorts)}</div>
                 <div class="team-name-label" title="${escapeHtml(leftSide.fullName)}">${escapeHtml(leftSide.display)}</div>
               </div>
 
@@ -698,21 +785,23 @@
 
               <div class="team-side team-away">
                 <div class="team-name-label" title="${escapeHtml(rightSide.fullName)}">${escapeHtml(rightSide.display)}</div>
-                <div class="kit-badge">${renderKitSVG(rightSide.shirt, rightSide.shorts)}</div>
+                <div class="kit-badge ${isAway ? 'is-club-kit' : ''}">${renderKitSVG(rightSide.shirt, rightSide.shorts)}</div>
               </div>
 
               <div class="scoreboard-divider" aria-hidden="true"></div>
 
-              <div class="foul-slot is-home">
-                ${buildFoulDotsHtml(leftSide.fouls, 'home')}
-                <span class="foul-pill ${foulClass(leftSide.fouls)}" title="Faltas ${escapeHtml(leftSide.fullName)} (${activeHalf}.ª parte)${leftSide.fouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(leftSide.fouls)}</span>
-              </div>
+              <div class="foul-bar-row">
+                <div class="foul-slot is-home">
+                  ${buildFoulDotsHtml(leftSide.fouls, 'home')}
+                  <span class="foul-pill ${foulClass(leftSide.fouls)}" title="Faltas ${escapeHtml(leftSide.fullName)} (${activeHalf}.ª parte)${leftSide.fouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(leftSide.fouls)}</span>
+                </div>
 
-              <div class="foul-label-center" id="foul-center-slot">FALTAS</div>
+                <div class="foul-label-center" id="foul-center-slot">FALTAS</div>
 
-              <div class="foul-slot is-away">
-                <span class="foul-pill ${foulClass(rightSide.fouls)}" title="Faltas ${escapeHtml(rightSide.fullName)} (${activeHalf}.ª parte)${rightSide.fouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(rightSide.fouls)}</span>
-                ${buildFoulDotsHtml(rightSide.fouls, 'away')}
+                <div class="foul-slot is-away">
+                  <span class="foul-pill ${foulClass(rightSide.fouls)}" title="Faltas ${escapeHtml(rightSide.fullName)} (${activeHalf}.ª parte)${rightSide.fouls > 5 ? ' · Más de 5 faltas (doble penalti)' : ''}">${buildFoulPillContent(rightSide.fouls)}</span>
+                  ${buildFoulDotsHtml(rightSide.fouls, 'away')}
+                </div>
               </div>
             </div>
           </div>
@@ -720,10 +809,10 @@
           <!-- DERECHA: Fases en cuadrado 2x2 -->
           <div class="header-col-right">
             <div class="phase-pills" role="group" aria-label="Fase del partido">
-              <button class="phase-btn ${match.status === 'pre' || match.status === 'half1' ? 'active' : ''}" data-phase="half1">1.ª Parte</button>
-              <button class="phase-btn phase-halftime ${match.status === 'halftime' ? 'active' : ''}" data-phase="halftime">Descanso</button>
-              <button class="phase-btn ${match.status === 'half2' ? 'active' : ''}" data-phase="half2">2.ª Parte</button>
-              <button class="phase-btn phase-finished ${match.status === 'finished' ? 'active' : ''}" data-phase="finished">Final</button>
+              <button type="button" class="phase-btn ${match.status === 'pre' || match.status === 'half1' ? 'active' : ''}" data-phase="half1">1.ª Parte</button>
+              <button type="button" class="phase-btn phase-halftime ${match.status === 'halftime' ? 'active' : ''}" data-phase="halftime">Descanso</button>
+              <button type="button" class="phase-btn ${match.status === 'half2' ? 'active' : ''}" data-phase="half2">2.ª Parte</button>
+              <button type="button" class="phase-btn phase-finished ${match.status === 'finished' ? 'active' : ''}" data-phase="finished">Final</button>
             </div>
           </div>
         </div>
@@ -739,15 +828,13 @@
               ${
                 isFinished
                   ? '<span class="zone-hint">Tiempos finales · Solo lectura</span>'
-                  : state.multiSubMode
-                  ? '<span style="font-size:0.7rem; color:#15803D;">Modo Bloque: toca parejas</span>'
                   : state.subEnteringId
                   ? `<span style="font-size:0.7rem; color:#15803D;">${
                       live.onCourtIds.length < 5
                         ? 'Toca hueco libre o jugador para CAMBIO'
                         : 'Toca jugador de pista para CAMBIO'
                     }</span>`
-                  : '<span class="zone-hint">Toca: fijar o cambiar</span>'
+                  : '<span class="zone-hint">Toca para seleccionar</span>'
               }
             </div>
             <div class="court-list court-2x2">
@@ -764,15 +851,15 @@
                     return `
                       <div class="player-row is-gk ${state.subEnteringId ? 'sub-target' : ''} ${isPinned ? 'pinned' : ''} ${expelled ? 'expelled' : ''}" data-court-player="${p.id}" role="button" tabindex="0">
                         <div class="dorsal-badge">${p.number}</div>
-                        <div class="player-info">
-                          <div class="player-name">${escapeHtml(p.name)}</div>
-                          <div class="player-subline">
-                            <button type="button" class="gk-pill gk-switch-btn" data-open-gk-picker="true" title="Toca para poner de portero a cualquier jugador en pista">🧤 POR ▾</button>
+                        <div class="player-info gk-player-info">
+                          <div class="gk-name-line">
+                            <span class="player-name">${escapeHtml(p.name)}</span>
+                            <span class="gk-pill">POR</span>
                             ${s.yellow >= 1 ? '<span class="card-dot yellow" title="Amarilla"></span>' : ''}
                             ${s.yellow >= 2 ? '<span class="card-dot yellow" title="2.ª Amarilla"></span>' : ''}
                             ${s.red >= 1 ? '<span class="card-dot red" title="Roja"></span>' : ''}
-                            ${isPinned ? '<span class="pin-pill">1 TOQUE</span>' : ''}
                           </div>
+                          <div class="player-subline gk-pin-line">${isPinned ? '<span class="pin-pill">1 TOQUE</span>' : ''}</div>
                         </div>
                         <div class="player-times">
                           <span class="time-chip time-stint" data-player-stint="${p.id}" title="Tiempo seguido en pista">${global.FutsalTimer.formatElapsedClock(times.stintMs)}</span>
@@ -807,20 +894,22 @@
               ${
                 live.onCourtIds.length < 5
                   ? `
-                    <button type="button" class="player-row court-empty-slot ${state.subEnteringId ? 'sub-target' : ''}" data-court-enter-slot="true">
-                      <div class="dorsal-badge" style="background:#64748B;">+</div>
-                      <div class="player-info">
-                        <div class="player-name" style="color:var(--text-muted);">${state.subEnteringId ? 'Entrar aquí (completar 5)' : 'Hueco libre (inferioridad)'}</div>
-                        <div class="player-subline">
-                          ${
-                            firstPenalty
-                              ? `<span class="penalty-chip ${firstPenalty.liveRemainingMs === 0 ? 'ready' : ''}" data-penalty-timer="${firstPenalty.id}">${
-                                  firstPenalty.liveRemainingMs === 0
-                                    ? '✅ 00:00 · 5.º listo'
-                                    : `⏳ ${global.FutsalTimer.formatClock(firstPenalty.liveRemainingMs)}`
-                                }</span>`
-                              : `<span>${state.subEnteringId ? 'Toca para incorporar al suplente' : 'Elige suplente en banquillo para entrar'}</span>`
-                          }
+                    <button type="button" class="player-row court-card court-empty-slot ${state.subEnteringId ? 'sub-target' : ''}" data-court-enter-slot="true">
+                      <div class="court-card-top">
+                        <div class="dorsal-badge" style="background:#64748B;">+</div>
+                        <div class="player-info">
+                          <div class="player-name" style="color:var(--text-muted);">${state.subEnteringId ? 'Entrar aquí (5.º)' : 'Hueco libre'}</div>
+                          <div class="player-subline">
+                            ${
+                              firstPenalty
+                                ? `<span class="penalty-chip ${firstPenalty.liveRemainingMs === 0 ? 'ready' : ''}" data-penalty-timer="${firstPenalty.id}">${
+                                    firstPenalty.liveRemainingMs === 0
+                                      ? '✅ 00:00 · 5.º listo'
+                                      : `⏳ ${global.FutsalTimer.formatClock(firstPenalty.liveRemainingMs)}`
+                                  }</span>`
+                                : `<span>${state.subEnteringId ? 'Toca para entrar' : 'Elige suplente'}</span>`
+                            }
+                          </div>
                         </div>
                       </div>
                     </button>
@@ -830,19 +919,10 @@
             </div>
           </div>
 
-          <div class="panel-box bench-box ${state.multiSubMode && !isFinished ? 'multi-active' : ''}">
+          <div class="panel-box bench-box">
             <div class="panel-header">
-              <span style="white-space:nowrap;">Banquillo (${live.benchIds.length})</span>
-              ${
-                isFinished
-                  ? '<span class="zone-hint">Solo lectura</span>'
-                  : `<div style="display:flex; align-items:center; gap:6px;">
-                      <span class="zone-hint">${state.multiSubMode ? 'Toca pares ↔' : 'Bidireccional'}</span>
-                      <button type="button" class="btn-multi-sub ${state.multiSubMode ? 'active' : ''}" id="btn-multi-sub" title="Activar cambio múltiple de bloque/cuarteto">
-                        ${state.multiSubMode ? '✓ Listo' : '⇄ Bloque'}
-                      </button>
-                    </div>`
-              }
+              <span>Banquillo (${live.benchIds.length})</span>
+              ${isFinished ? '<span class="zone-hint">Solo lectura</span>' : ''}
             </div>
             <div class="bench-list">
               ${
@@ -858,9 +938,11 @@
                         const times = global.FutsalState.getPlayerLiveTime(match, p.id);
                         return `
                           <button type="button" class="player-row bench-row ${isEntering ? 'entering' : ''} ${cInfo.expelled ? 'expelled' : ''}" data-bench-player="${p.id}">
-                            <div class="dorsal-badge">${p.number}</div>
-                            <div class="player-info">
+                            <div class="bench-card-top">
+                              <div class="dorsal-badge">${p.number}</div>
                               <div class="player-name">${escapeHtml(p.name)}</div>
+                            </div>
+                            <div class="bench-card-bottom">
                               <div class="player-subline">
                                 <span>${escapeHtml(p.position)}</span>
                                 ${s.yellow >= 1 ? '<span class="card-dot yellow" title="Amarilla"></span>' : ''}
@@ -868,8 +950,6 @@
                                 ${s.red >= 1 ? '<span class="card-dot red" title="Roja"></span>' : ''}
                                 ${isEntering ? '<span class="tag-entra">ENTRA</span>' : ''}
                               </div>
-                            </div>
-                            <div class="player-times">
                               <span class="time-chip time-total" data-player-total="${p.id}" title="Tiempo total jugado">${global.FutsalTimer.formatElapsedClock(times.totalMs)}</span>
                             </div>
                           </button>
@@ -879,15 +959,26 @@
               }
             </div>
           </div>
+
+          ${
+            !isFinished
+              ? `<div class="players-card-bar">
+            <button type="button" class="action-btn-compact act-def-card btn-card-dock" data-action="card">
+              <span class="action-icon" aria-hidden="true">${getActionIconSvg('card')}</span>
+              <span class="action-label">Tarjeta (Amarilla / Roja)</span>
+            </button>
+          </div>`
+              : ''
+          }
         </div>
 
         ${
           isFinished
             ? finishedSummaryHtml
             : `
-        <!-- COLUMNA DERECHA (EN TABLET): ATAQUE (VERDE) Y DEFENSA/PORTERÍA (ROJO) -->
+        <!-- COLUMNA DERECHA (EN TABLET): ATAQUE Y DEFENSA/PORTERÍA -->
         <div class="live-col-actions ${pinnedPlayer ? 'has-pinned' : ''}">
-          <!-- ZONA ATAQUE (VERDE CLARO) -->
+          <!-- ZONA ATAQUE -->
           <div class="panel-box zone-attack">
             <div class="panel-header">
               <span>Ataque</span>
@@ -895,99 +986,108 @@
             </div>
             <div class="attack-grid ${trackPasses ? '' : 'is-no-passes'}">
               <!-- Fila 1 -->
-              <button type="button" class="action-btn act-zone-pos" data-action="shot_on">
-                TIRO A PUERTA
-              </button>
               <button type="button" class="action-btn act-zone-pos" data-action="dribble_ok">
-                REGATE CON ÉXITO
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('dribble_ok')}</span>
+                <span class="action-label">REGATE OK</span>
+              </button>
+              <button type="button" class="action-btn act-zone-pos" data-action="shot_on">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('shot_on')}</span>
+                <span class="action-label">TIRO A PUERTA</span>
               </button>
               ${
                 trackPasses
                   ? `<button type="button" class="action-btn act-zone-pos" data-action="pass_ok">
-                      PASE ACERTADO
+                      <span class="action-icon" aria-hidden="true">${getActionIconSvg('pass_ok')}</span>
+                      <span class="action-label">PASE OK</span>
                     </button>`
                   : ''
               }
 
               <!-- Fila 2 -->
-              <button type="button" class="action-btn act-zone-neg" data-action="shot_off">
-                TIRO FUERA
-              </button>
               <button type="button" class="action-btn act-zone-neg" data-action="dribble_fail">
-                REGATE FALLADO
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('dribble_fail')}</span>
+                <span class="action-label">REGATE FALLADO</span>
+              </button>
+              <button type="button" class="action-btn act-zone-neg" data-action="shot_off">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('shot_off')}</span>
+                <span class="action-label">TIRO FUERA</span>
               </button>
               ${
                 trackPasses
                   ? `<button type="button" class="action-btn act-zone-neg" data-action="pass_fail">
-                      PASE FALLADO
+                      <span class="action-icon" aria-hidden="true">${getActionIconSvg('pass_fail')}</span>
+                      <span class="action-label">PASE FALLADO</span>
                     </button>`
                   : ''
               }
 
               <!-- Fila 3 -->
               <button type="button" class="action-btn act-goal" data-action="goal">
-                ⚽ GOL
-                <small>+ Asistencia 1 toque</small>
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('goal')}</span>
+                <span class="action-label">GOL</span>
+                <small>+ Asistencia</small>
               </button>
               <button type="button" class="action-btn act-zone-neg" data-action="turnover">
-                PÉRDIDA
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('turnover')}</span>
+                <span class="action-label">PÉRDIDA</span>
               </button>
             </div>
           </div>
 
-          <!-- ZONA DEFENSA Y PORTERÍA (ROJO CLARO) -->
+          <!-- ZONA DEFENSA Y PORTERÍA -->
           <div class="panel-box zone-defense">
             <div class="panel-header">
               <span>Defensa y Portería</span>
-              <span class="zone-hint-slot">${renderZoneHintHtml(pinnedPlayer)}</span>
             </div>
             <div class="defense-grid">
-              <button type="button" class="action-btn act-def-card" data-action="card">
-                🟨🟥 TARJETA
-                <small>Elige jugador en pista</small>
-              </button>
               <button type="button" class="action-btn act-def-neutral" data-action="recovery">
-                RECUPERACIÓN
-                <small>Elige jugador en pista</small>
-              </button>
-              <button type="button" class="action-btn act-conceded" data-action="goal_conceded">
-                GOL ENCAJADO
-                <small>Auto al portero en pista</small>
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('recovery')}</span>
+                <span class="action-label">RECUPERACIÓN</span>
               </button>
               <button type="button" class="action-btn act-def-neutral" data-action="save">
-                🧤 PARADA
-                <small>Auto al portero en pista</small>
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('save')}</span>
+                <span class="action-label">PARADA</span>
+                <small>Portero</small>
+              </button>
+              <button type="button" class="action-btn act-conceded" data-action="goal_conceded">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('goal_conceded')}</span>
+                <span class="action-label">GOL ENCAJADO</span>
+                <small>Portero</small>
               </button>
             </div>
           </div>
-
-          <!-- Ventana rápida en zona de botones para elegir jugador en pista -->
-          <div id="actions-picker-overlay" class="actions-picker-overlay" role="dialog" aria-modal="false"></div>
         </div>
 
-        <!-- COLUMNA CENTRAL (EN TABLET): DESHACER ARRIBA + GLOBALES DE EQUIPO (AZUL CLARO) -->
+        <!-- COLUMNA CENTRAL (EN TABLET): ÚLTIMA ACCIÓN + DESHACER + GLOBALES DE EQUIPO -->
         <div class="live-col-global">
           <div class="panel-box zone-common">
-            <div class="panel-header">
-              <span>Equipo (Global)</span>
-            </div>
             <div class="global-stack">
-              <button id="btn-undo" class="btn btn-undo btn-undo-global" ${undoCount === 0 ? 'disabled' : ''}>
-                ↶ DESHACER
+              <div id="last-action-card" class="last-action-card ${lastAction.hasAction ? 'has-action' : 'is-empty'}" aria-live="polite">
+                <div class="last-action-title-row">
+                  <span class="last-action-dot" aria-hidden="true"></span>
+                  <span class="last-action-label">ÚLTIMA ACCIÓN</span>
+                </div>
+                <div id="last-action-name" class="last-action-name">${escapeHtml(lastAction.actionTitle)}</div>
+                <div id="last-action-player" class="last-action-player">${escapeHtml(lastAction.playerText)}</div>
+              </div>
+              <button type="button" id="btn-undo" class="btn btn-undo btn-undo-global" ${undoCount === 0 ? 'disabled' : ''}>
+                <span class="btn-undo-icon" aria-hidden="true">${getActionIconSvg('undo')}</span><span>DESHACER</span>
               </button>
               <button type="button" class="action-btn act-common-btn" data-global="corner_for">
-                CÓRNER FAVOR
-              </button>
-              <button type="button" class="action-btn act-common-btn" data-global="corner_against">
-                CÓRNER CONTRA
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('corner_for')}</span>
+                <span class="action-label">CÓRNER A FAVOR</span>
               </button>
               <button type="button" class="action-btn act-common-btn" data-global="foul_for">
-                FALTA FAVOR
-                <small>+1 al rival</small>
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('foul_for')}</span>
+                <span class="action-label">FALTA A FAVOR</span>
+              </button>
+              <button type="button" class="action-btn act-common-btn" data-global="corner_against">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('corner_against')}</span>
+                <span class="action-label">CÓRNER EN CONTRA</span>
               </button>
               <button type="button" class="action-btn act-common-warn" data-global="foul_against">
-                FALTA CONTRA
-                <small>+1 nuestro equipo</small>
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('foul_against')}</span>
+                <span class="action-label">FALTA EN CONTRA</span>
               </button>
             </div>
           </div>
@@ -995,6 +1095,9 @@
         `
         }
       </div>
+
+      <!-- Ventana rápida centrada en pantalla para elegir jugador en pista -->
+      <div id="actions-picker-overlay" class="actions-picker-overlay" role="dialog" aria-modal="true"></div>
 
       <!-- Cuenta atrás grande de Descanso (solo se cierra por acción del usuario) -->
       <div id="halftime-overlay" class="halftime-overlay" role="dialog" aria-modal="true"></div>
@@ -1236,40 +1339,6 @@
       });
     }
 
-    // Tocar la insignia POR del portero actual permite poner como portero a cualquier jugador en pista
-    const gkBadge = container.querySelector('[data-open-gk-picker]');
-    if (gkBadge) {
-      gkBadge.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openInZonePlayerPicker(container, match, {
-          title: '🧤 ¿Quién juega de Portero? (cualquier jugador en pista)',
-          cancelLabel: 'Cancelar',
-          position: 'top',
-          onPick: async (player) => {
-            if (player.id === match.liveState.onCourtIds[0]) return true;
-            global.FutsalUIKit.vibrateTap(18);
-            await global.FutsalState.setCourtGoalkeeper(player.id);
-            showToast(`🧤 #${player.number} ${player.name} pasa a Portero`);
-            return true;
-          }
-        });
-      });
-    }
-
-    // Activar/desactivar Modo Bloque (cambio múltiple)
-    const multiSubBtn = container.querySelector('#btn-multi-sub');
-    if (multiSubBtn) {
-      multiSubBtn.addEventListener('click', () => {
-        const { state } = global.FutsalState;
-        state.multiSubMode = !state.multiSubMode;
-        if (!state.multiSubMode) {
-          state.subEnteringId = null;
-        }
-        global.FutsalUIKit.vibrateTap(15);
-        global.FutsalState.notify('sub_select');
-      });
-    }
-
     // Completar quinteto cuando hay hueco libre por expulsión
     const enterSlot = container.querySelector('[data-court-enter-slot]');
     if (enterSlot) {
@@ -1328,16 +1397,16 @@
     });
 
     const ACTION_TITLES = {
-      pass_ok: 'PASE ACERTADO',
+      pass_ok: 'PASE OK',
       pass_fail: 'PASE FALLADO',
       turnover: 'PÉRDIDA',
       shot_on: 'TIRO A PUERTA',
       shot_off: 'TIRO FUERA',
-      dribble_ok: 'REGATE CON ÉXITO',
+      dribble_ok: 'REGATE OK',
       dribble_fail: 'REGATE FALLADO',
       recovery: 'RECUPERACIÓN',
-      goal: '⚽ GOL — ¿Quién marcó?',
-      card: '🟨🟥 TARJETA — ¿A quién?'
+      goal: 'GOL — ¿Quién marcó?',
+      card: 'TARJETA — ¿A quién?'
     };
 
     async function executePlayerAction(action, player) {
@@ -1345,18 +1414,18 @@
       global.FutsalUIKit.vibrateTap(18);
 
       if (action === 'pass_ok') {
-        await recordQuickCounter('passesOk', player.id, `Pase acertado (#${player.number})`);
-        showToast(`Pase +1 (#${player.number} ${player.name})`);
+        await recordQuickCounter('passesOk', player.id, `Pase acertado (${player.number})`);
+        showToast(`Pase +1 (${player.number} ${player.name})`);
         return true;
       }
       if (action === 'pass_fail') {
-        await recordQuickCounter('passesFail', player.id, `Pase fallado (#${player.number})`);
-        showToast(`Pase fallado (#${player.number})`);
+        await recordQuickCounter('passesFail', player.id, `Pase fallado (${player.number})`);
+        showToast(`Pase fallado (${player.number})`);
         return true;
       }
       if (action === 'turnover') {
-        await recordQuickCounter('turnovers', player.id, `Pérdida (#${player.number})`);
-        showToast(`Pérdida (#${player.number})`);
+        await recordQuickCounter('turnovers', player.id, `Pérdida (${player.number})`);
+        showToast(`Pérdida (${player.number})`);
         return true;
       }
       if (action === 'goal') {
@@ -1371,9 +1440,9 @@
       await recordEvent({
         type: action,
         playerId: player.id,
-        label: `${ACTION_TITLES[action]} (#${player.number})`
+        label: `${ACTION_TITLES[action]} (${player.number})`
       });
-      showToast(`${ACTION_TITLES[action]} · #${player.number} ${player.name}`);
+      showToast(`${ACTION_TITLES[action]} · ${player.number} ${player.name}`);
       return true;
     }
 
@@ -1402,7 +1471,7 @@
           } else {
             showToast(
               action === 'save'
-                ? `Parada asignada a #${gk ? gk.number : ''} ${gk ? gk.name : 'Portero'}`
+                ? `Parada asignada a ${gk ? `${gk.number} ${gk.name}` : 'Portero'}`
                 : 'Gol encajado registrado'
             );
           }
@@ -1417,7 +1486,7 @@
         if (action === 'pass_ok') {
           if (pinned) {
             global.FutsalUIKit.vibrateTap(15);
-            await global.FutsalState.recordQuickCounter('passesOk', pinned.id, `Pase acertado (#${pinned.number})`);
+            await global.FutsalState.recordQuickCounter('passesOk', pinned.id, `Pase acertado (${pinned.number})`);
             global.FutsalState.setPinnedPlayer(null);
             openBurstPassPicker(container, match, pinned.id);
           } else {
@@ -1434,7 +1503,6 @@
         openInZonePlayerPicker(container, match, {
           title: ACTION_TITLES[action] || 'Elige jugador',
           cancelLabel: 'Cancelar',
-          position: action === 'recovery' || action === 'card' ? 'bottom' : 'top',
           onPick: async (player) => executePlayerAction(action, player)
         });
       });
@@ -1466,7 +1534,7 @@
             cancelLabel: 'Omitir',
             onPick: async (player) => {
               await global.FutsalState.assignPlayerToEvent(ev.id, player.id);
-              showToast(`Falta asignada a #${player.number} ${player.name}`);
+              showToast(`Falta asignada a ${player.number} ${player.name}`);
               return true;
             }
           });
@@ -1480,7 +1548,7 @@
   function closeInZonePicker(container) {
     const overlay = (container || document).querySelector('#actions-picker-overlay');
     if (overlay) {
-      overlay.classList.remove('open', 'align-bottom');
+      overlay.classList.remove('open');
       overlay.innerHTML = '';
     }
   }
@@ -1492,8 +1560,6 @@
     const { getPlayerById, getPlayerCardCount, recordQuickCounter, recordEvent, undoLastAction } =
       global.FutsalState;
     const { escapeHtml, showToast } = global.FutsalUIKit;
-
-    overlay.classList.remove('align-bottom');
 
     const courtPlayers = match.liveState.onCourtIds
       .map((id, idx) => ({ player: getPlayerById(id), isGk: idx === 0 }))
@@ -1514,12 +1580,12 @@
         <div class="picker-sheet burst-sheet">
           <div class="picker-header">
             <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-              <h4 class="picker-title">⚡ Cadena de Pases</h4>
+              <h4 class="picker-title"><span class="burst-title-icon">${getActionIconSvg('dribble_ok')}</span><span>Cadena de Pases</span></h4>
               <span class="burst-count-pill" id="burst-total-pill">${total}</span>
             </div>
             <div style="display:flex; align-items:center; gap:6px;">
-              <button type="button" class="btn btn-sm" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${total === 0 ? 'disabled' : ''}>↶</button>
-              <button type="button" class="btn btn-sm btn-success" id="picker-cancel-btn">Listo</button>
+              <button type="button" class="btn btn-picker-action" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${total === 0 ? 'disabled' : ''}>${getActionIconSvg('undo')}</button>
+              <button type="button" class="btn btn-picker-action btn-success" id="picker-cancel-btn">Listo</button>
             </div>
           </div>
 
@@ -1537,6 +1603,7 @@
                       <div class="picker-subline">
                         ${isGk ? '<span class="gk-pill">POR</span>' : `<span class="picker-pos">${escapeHtml(player.position)}</span>`}
                         ${cInfo.yellow >= 1 ? '<span class="card-dot yellow"></span>' : ''}
+                        ${cInfo.red >= 1 ? '<span class="card-dot red"></span>' : ''}
                       </div>
                     </div>
                     ${pCount > 0 ? `<span class="burst-player-badge">+${pCount}</span>` : ''}
@@ -1549,11 +1616,11 @@
           <div class="burst-finish-wrap">
             <div class="burst-finish-label">Fin de jugada (cierra cadena):</div>
             <div class="burst-finish-bar">
-              <button type="button" class="burst-end-btn end-neg" data-burst-end="pass_fail">✖️ Pase fallado</button>
-              <button type="button" class="burst-end-btn end-neg" data-burst-end="turnover">Pérdida</button>
-              <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">↗️ Tiro fuera</button>
-              <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">🎯 Tiro a puerta</button>
-              <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">⚽ GOL</button>
+              <button type="button" class="burst-end-btn end-neg" data-burst-end="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
+              <button type="button" class="burst-end-btn end-neg" data-burst-end="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
+              <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
+              <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
+              <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
             </div>
           </div>
         </div>
@@ -1583,7 +1650,7 @@
           const pl = getPlayerById(btn.dataset.burstPick);
           if (!pl) return;
           if (navigator.vibrate) navigator.vibrate(15);
-          await recordQuickCounter('passesOk', pl.id, `Pase acertado (#${pl.number})`);
+          await recordQuickCounter('passesOk', pl.id, `Pase acertado (${pl.number})`);
           sessionHistory.push(pl.id);
           countsByPlayer[pl.id] = (countsByPlayer[pl.id] || 0) + 1;
           renderBurstSheet();
@@ -1594,27 +1661,26 @@
         btn.addEventListener('click', () => {
           const endAction = btn.dataset.burstEnd;
           const endTitles = {
-            pass_fail: '✖️ PASE FALLADO — ¿Quién falló?',
+            pass_fail: 'PASE FALLADO — ¿Quién falló?',
             turnover: 'PÉRDIDA — ¿Quién la perdió?',
-            shot_on: '🎯 TIRO A PUERTA — ¿Quién tiró?',
-            shot_off: '↗️ TIRO FUERA — ¿Quién tiró?',
-            goal: '⚽ GOL — ¿Quién marcó?'
+            shot_on: 'TIRO A PUERTA — ¿Quién tiró?',
+            shot_off: 'TIRO FUERA — ¿Quién tiró?',
+            goal: 'GOL — ¿Quién marcó?'
           };
 
           openInZonePlayerPicker(container, match, {
             title: endTitles[endAction] || 'Elige jugador',
             cancelLabel: 'Cancelar',
-            position: 'top',
             onPick: async (player) => {
               if (navigator.vibrate) navigator.vibrate(18);
               if (endAction === 'pass_fail') {
-                await recordQuickCounter('passesFail', player.id, `Pase fallado (#${player.number})`);
-                showToast(`Pase fallado (#${player.number})`);
+                await recordQuickCounter('passesFail', player.id, `Pase fallado (${player.number})`);
+                showToast(`Pase fallado (${player.number})`);
                 return true;
               }
               if (endAction === 'turnover') {
-                await recordQuickCounter('turnovers', player.id, `Pérdida (#${player.number})`);
-                showToast(`Pérdida (#${player.number})`);
+                await recordQuickCounter('turnovers', player.id, `Pérdida (${player.number})`);
+                showToast(`Pérdida (${player.number})`);
                 return true;
               }
               if (endAction === 'goal') {
@@ -1628,9 +1694,9 @@
               await recordEvent({
                 type: endAction,
                 playerId: player.id,
-                label: `${labels[endAction] || endAction} (#${player.number})`
+                label: `${labels[endAction] || endAction} (${player.number})`
               });
-              showToast(`${labels[endAction] || endAction} · #${player.number} ${player.name}`);
+              showToast(`${labels[endAction] || endAction} · ${player.number} ${player.name}`);
               return true;
             }
           });
@@ -1642,14 +1708,12 @@
     overlay.classList.add('open');
   }
 
-  // Ventana rápida dentro de la zona de botones con los 5 jugadores en pista
+  // Ventana rápida centrada con los 5 jugadores en pista
   function openInZonePlayerPicker(container, match, options) {
     const overlay = container.querySelector('#actions-picker-overlay');
     if (!overlay) return;
     const { getPlayerById, getPlayerCardCount } = global.FutsalState;
     const { escapeHtml } = global.FutsalUIKit;
-
-    overlay.classList.toggle('align-bottom', options.position === 'bottom');
 
     const courtPlayers = match.liveState.onCourtIds
       .map((id, idx) => ({ player: getPlayerById(id), isGk: idx === 0 }))
@@ -1659,7 +1723,7 @@
       <div class="picker-sheet">
         <div class="picker-header">
           <h4 class="picker-title">${escapeHtml(options.title)}</h4>
-          <button type="button" class="btn btn-sm" id="picker-cancel-btn">${escapeHtml(options.cancelLabel || 'Cancelar')}</button>
+          <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">${escapeHtml(options.cancelLabel || 'Cancelar')}</button>
         </div>
         <div class="picker-players-grid court-2x2">
           ${courtPlayers
@@ -1712,6 +1776,7 @@
     const { getPlayerById, getPlayerCardCount, recordEvent } = global.FutsalState;
     const { escapeHtml, showToast } = global.FutsalUIKit;
 
+    const gkId = match.liveState.onCourtIds[0] || null;
     const teammates = match.liveState.onCourtIds
       .filter((id) => id !== scorer.id && !getPlayerCardCount(match.id, id).expelled)
       .map((id) => getPlayerById(id))
@@ -1720,28 +1785,29 @@
     overlay.innerHTML = `
       <div class="picker-sheet">
         <div class="picker-header">
-          <h4 class="picker-title">⚽ GOL de #${scorer.number} ${escapeHtml(scorer.name)} — ¿Asistencia?</h4>
-          <button type="button" class="btn btn-sm" id="picker-cancel-btn">Cancelar</button>
+          <h4 class="picker-title">⚽ GOL de ${scorer.number} ${escapeHtml(scorer.name)} — ¿Asistencia?</h4>
+          <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">Cancelar</button>
         </div>
         <div class="picker-players-grid court-2x2">
           ${teammates
-            .map(
-              (t) => `
-              <button type="button" class="picker-player-btn ${suggestedAssistId === t.id ? 'burst-last' : ''}" data-assist-id="${t.id}">
+            .map((t) => {
+              const isGk = t.id === gkId;
+              const cInfo = getPlayerCardCount(match.id, t.id);
+              return `
+              <button type="button" class="picker-player-btn ${isGk ? 'is-gk' : ''} ${suggestedAssistId === t.id ? 'burst-last' : ''}" data-assist-id="${t.id}">
                 <span class="picker-dorsal">${t.number}</span>
                 <div class="picker-info">
                   <span class="picker-name">${escapeHtml(t.name)}</span>
                   <div class="picker-subline">
-                    ${
-                      suggestedAssistId === t.id
-                        ? '<span class="tag-entra">ÚLTIMO PASE</span>'
-                        : `<span class="picker-pos">${escapeHtml(t.position)}</span>`
-                    }
+                    ${isGk ? '<span class="gk-pill">POR</span>' : `<span class="picker-pos">${escapeHtml(t.position)}</span>`}
+                    ${suggestedAssistId === t.id ? '<span class="tag-entra">ÚLTIMO PASE</span>' : ''}
+                    ${cInfo.yellow >= 1 ? '<span class="card-dot yellow"></span>' : ''}
+                    ${cInfo.red >= 1 ? '<span class="card-dot red"></span>' : ''}
                   </div>
                 </div>
               </button>
-            `
-            )
+            `;
+            })
             .join('')}
           <button type="button" class="picker-player-btn full-span" data-assist-id="">
             Sin asistencia
@@ -1749,6 +1815,7 @@
         </div>
       </div>
     `;
+    overlay.classList.add('open');
 
     overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
       closeInZonePicker(container);
@@ -1765,14 +1832,14 @@
           type: 'goal',
           playerId: scorer.id,
           assistPlayerId: assistId,
-          label: `Gol (#${scorer.number})`
+          label: `Gol (${scorer.number})`
         });
         closeInZonePicker(container);
         const assister = assistId ? getPlayerById(assistId) : null;
         showToast(
           assister
-            ? `⚽ Gol #${scorer.number} (Asist: #${assister.number})`
-            : `⚽ Gol de #${scorer.number} ${scorer.name}`
+            ? `⚽ Gol ${scorer.number} (Asist: ${assister.number})`
+            : `⚽ Gol de ${scorer.number} ${scorer.name}`
         );
       });
     });
@@ -1782,15 +1849,14 @@
   function openInZoneCardPicker(container, match, player) {
     const overlay = container.querySelector('#actions-picker-overlay');
     if (!overlay) return;
-    overlay.classList.add('align-bottom');
     const { escapeHtml, showToast } = global.FutsalUIKit;
     const cInfo = global.FutsalState.getPlayerCardCount(match.id, player.id);
 
     overlay.innerHTML = `
       <div class="picker-sheet">
         <div class="picker-header">
-          <h4 class="picker-title">Tarjeta a #${player.number} ${escapeHtml(player.name)}</h4>
-          <button type="button" class="btn btn-sm" id="picker-cancel-btn">Cancelar</button>
+          <h4 class="picker-title">Tarjeta a ${player.number} ${escapeHtml(player.name)}</h4>
+          <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">Cancelar</button>
         </div>
         ${
           cInfo.yellow === 1
@@ -1807,6 +1873,7 @@
         </div>
       </div>
     `;
+    overlay.classList.add('open');
 
     overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
       closeInZonePicker(container);
@@ -1828,9 +1895,9 @@
         });
         closeInZonePicker(container);
         if (isSecondYellow || cardType === 'card_red') {
-          showToast(`🟥 EXPULSIÓN: #${player.number} ${player.name}`);
+          showToast(`🟥 EXPULSIÓN: ${player.number} ${player.name}`);
         } else {
-          showToast(`🟨 Amarilla: #${player.number} ${player.name}`);
+          showToast(`🟨 Amarilla: ${player.number} ${player.name}`);
         }
       });
     });
