@@ -583,7 +583,13 @@
     const cols = getColumnsForTab(playerTab);
 
     const returnLabel =
-      returnView === 'matches' ? 'Partidos' : returnView === 'live' ? 'Partido en Vivo' : '';
+      returnView === 'matches'
+        ? 'Partidos'
+        : returnView === 'live'
+        ? 'Partido en Vivo'
+        : returnView === 'home'
+        ? 'Inicio'
+        : '';
 
     const shotTotal = team.shotsOn + team.shotsOff;
     const dribTotal = team.dribbleOk + team.dribbleFail;

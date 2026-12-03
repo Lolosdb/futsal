@@ -68,6 +68,8 @@
     const contextKey = `${activeView}|${activeMatch ? activeMatch.id : ''}`;
 
     shell.classList.toggle('live-immersive', shouldHideTopNav);
+    shell.classList.toggle('home-standalone', activeView === 'home');
+    document.body.classList.toggle('is-live-view', activeView === 'live');
 
     if (!shouldHideTopNav || contextKey !== lastNavContextKey) {
       shell.classList.remove('nav-open');
@@ -92,6 +94,313 @@
     }
   }
 
+  function getHomeIconSvg(kind) {
+    const attrs = 'viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+    if (kind === 'live') {
+      return `<svg ${attrs}><polygon points="6 3 20 12 6 21 6 3"></polygon></svg>`;
+    }
+    if (kind === 'matches') {
+      return `<svg ${attrs}><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>`;
+    }
+    if (kind === 'squad') {
+      return `<svg ${attrs}><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`;
+    }
+    if (kind === 'stats') {
+      return `<svg ${attrs}><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>`;
+    }
+    if (kind === 'play-sm') {
+      return '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+    }
+    if (kind === 'chevron') {
+      return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>';
+    }
+    return '';
+  }
+
+  function formatHomeDate(iso) {
+    const parts = String(iso || '').split('-');
+    if (parts.length === 3 && parts[0].length === 4) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return iso || '';
+  }
+
+  function navigateToView(viewName) {
+    closeLiveNav();
+    if (
+      viewName === 'stats' &&
+      global.FutsalUIStats &&
+      typeof global.FutsalUIStats.resetNavigationState === 'function'
+    ) {
+      global.FutsalUIStats.resetNavigationState();
+    }
+    if (
+      viewName === 'matches' &&
+      global.FutsalUIMatches &&
+      typeof global.FutsalUIMatches.openListView === 'function'
+    ) {
+      global.FutsalUIMatches.openListView();
+    }
+    if (
+      viewName === 'squad' &&
+      global.FutsalUISquad &&
+      typeof global.FutsalUISquad.openListView === 'function'
+    ) {
+      global.FutsalUISquad.openListView();
+    }
+    global.FutsalState.setView(viewName);
+  }
+
+  function renderHomeView() {
+    const container = document.getElementById('view-home');
+    if (!container || !container.classList.contains('active')) return;
+
+    const { state, getActiveMatch, getPlayerStatus, isMatchAway } = global.FutsalState;
+    const { escapeHtml, renderKitSVG } = global.FutsalUIKit;
+    const { settings, players, matches } = state;
+
+    const activePlayers = players.filter((p) => getPlayerStatus(p) === 'active').length;
+    const shortTag = (settings.teamShortName || '').trim();
+    const dataset =
+      global.FutsalUIStats && typeof global.FutsalUIStats.buildStatsDataset === 'function'
+        ? global.FutsalUIStats.buildStatsDataset(matches, { includeBaseline: true })
+        : { team: { matches: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 } };
+    const st = dataset.team;
+
+    const currentActive = getActiveMatch();
+    const liveInProgress = matches.find((m) => m.status === 'half1' || m.status === 'halftime' || m.status === 'half2');
+    const nextPreMatch = matches.find((m) => m.status === 'pre');
+    const featuredMatch =
+      (currentActive && currentActive.status !== 'finished' ? currentActive : null) ||
+      liveInProgress ||
+      nextPreMatch ||
+      currentActive ||
+      matches[0] ||
+      null;
+
+    let spotlightHtml = '';
+    if (featuredMatch) {
+      const m = featuredMatch;
+      const isAway = isMatchAway(m);
+      const live = m.liveState || {};
+      const gf = live.teamScore || 0;
+      const ga = live.opponentScore || 0;
+      const isLiveNow = m.status === 'half1' || m.status === 'halftime' || m.status === 'half2';
+      const isPre = m.status === 'pre';
+      const isFin = m.status === 'finished';
+      const phaseLabel =
+        m.status === 'half1'
+          ? 'En curso · 1.ª Parte'
+          : m.status === 'halftime'
+          ? 'Descanso'
+          : m.status === 'half2'
+          ? 'En curso · 2.ª Parte'
+          : isPre
+          ? 'Próximo partido'
+          : 'Último partido';
+      const badgeCls = isLiveNow ? 'is-live' : isPre ? 'is-pre' : 'is-fin';
+
+      const leftSide = isAway
+        ? { name: m.opponentName || 'Rival', shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, isClub: false }
+        : { name: settings.teamName || 'Nuestro Equipo', shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, isClub: true };
+      const rightSide = isAway
+        ? { name: settings.teamName || 'Nuestro Equipo', shirt: settings.shirtColor, shorts: settings.shortsColor, score: gf, isClub: true }
+        : { name: m.opponentName || 'Rival', shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: ga, isClub: false };
+
+      const scoreCenterHtml = isPre
+        ? '<span class="home-spot-vs">VS</span>'
+        : `<span class="home-spot-score">${leftSide.score} : ${rightSide.score}</span>`;
+
+      const actionHtml = isFin
+        ? `<div class="home-spot-actions">
+             <button type="button" class="btn btn-sm home-spot-sec" data-home-stats="${m.id}">Ver resumen</button>
+             <button type="button" class="btn btn-sm btn-primary home-spot-cta" data-home-nav="matches">Ir a Partidos</button>
+           </div>`
+        : `<div class="home-spot-actions">
+             <button type="button" class="btn btn-primary home-spot-cta" data-home-play="${m.id}">${getHomeIconSvg('play-sm')}<span>${isLiveNow ? 'Reanudar Directo' : 'Iniciar Directo'}</span></button>
+           </div>`;
+
+      spotlightHtml = `
+        <div class="card home-spotlight-card ${badgeCls}">
+          <div class="home-spot-left">
+            <div class="home-spot-meta">
+              <span class="home-spot-badge ${badgeCls}">${isLiveNow ? '<span class="home-live-dot" aria-hidden="true"></span>' : ''}${phaseLabel}</span>
+              <span class="home-spot-info">${escapeHtml(m.title)} · ${isAway ? 'Visitante' : 'Local'}${m.date ? ` · ${formatHomeDate(m.date)}` : ''}</span>
+            </div>
+            <div class="home-spot-matchup">
+              <span class="home-spot-team">
+                <span class="home-spot-kit ${leftSide.isClub ? 'is-club-kit' : ''}">${renderKitSVG(leftSide.shirt, leftSide.shorts, 'kit-svg-sm')}</span>
+                <span class="home-spot-name">${escapeHtml(leftSide.name)}</span>
+              </span>
+              ${scoreCenterHtml}
+              <span class="home-spot-team is-right">
+                <span class="home-spot-name">${escapeHtml(rightSide.name)}</span>
+                <span class="home-spot-kit ${rightSide.isClub ? 'is-club-kit' : ''}">${renderKitSVG(rightSide.shirt, rightSide.shorts, 'kit-svg-sm')}</span>
+              </span>
+            </div>
+          </div>
+          ${actionHtml}
+        </div>
+      `;
+    } else {
+      spotlightHtml = `
+        <div class="card home-spotlight-card is-empty">
+          <div class="home-spot-left">
+            <div class="home-spot-meta">
+              <span class="home-spot-badge is-pre">Sin partidos</span>
+              <span class="home-spot-info">Crea tu primera jornada para empezar a registrar estadísticas en vivo</span>
+            </div>
+          </div>
+          <div class="home-spot-actions">
+            <button type="button" class="btn btn-primary home-spot-cta" data-home-nav="matches">Ir a Partidos</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const livePillText = !currentActive
+      ? 'Sin partido'
+      : currentActive.status === 'finished'
+      ? 'Finalizado'
+      : currentActive.status === 'pre'
+      ? 'Preparado'
+      : 'En curso';
+    const livePillCls =
+      currentActive && currentActive.status !== 'finished' && currentActive.status !== 'pre' ? 'is-active' : '';
+
+    container.innerHTML = `
+      <header class="home-top-bar">
+        <div class="home-top-inner">
+          <div class="home-club-id">
+            <span class="squad-hero-kit is-club-kit">
+              ${renderKitSVG(settings.shirtColor, settings.shortsColor, 'kit-svg-lg')}
+            </span>
+            <div class="home-club-meta">
+              <div class="home-club-kicker">Futsal Live · Menú Principal</div>
+              <div class="home-club-title-row">
+                <h2 class="home-club-name is-club-name">${escapeHtml(settings.teamName || 'Nuestro Equipo')}</h2>
+                ${shortTag ? `<span class="squad-short-pill">${escapeHtml(shortTag)}</span>` : ''}
+              </div>
+              <div class="home-club-sub">${st.matches} ${st.matches === 1 ? 'partido disputado' : 'partidos disputados'} · ${activePlayers} ${activePlayers === 1 ? 'jugador disponible' : 'jugadores disponibles'}</div>
+            </div>
+          </div>
+
+          <div class="home-hero-pills">
+            <div class="home-hero-pill">
+              <span class="home-hero-pill-lbl">Temporada</span>
+              <strong class="home-hero-pill-val">
+                <span class="is-win">${st.wins}V</span>
+                <span class="b-sep">·</span>
+                <span class="is-draw">${st.draws}E</span>
+                <span class="b-sep">·</span>
+                <span class="is-loss">${st.losses}D</span>
+              </strong>
+            </div>
+            <div class="home-hero-pill">
+              <span class="home-hero-pill-lbl">Goles F / C</span>
+              <strong class="home-hero-pill-val">${st.goalsFor} / ${st.goalsAgainst}</strong>
+            </div>
+            <button type="button" id="btn-home-backup" class="home-backup-btn" title="Copias de seguridad, importar/exportar JSON y estado offline">
+              <span id="home-offline-badge" class="home-offline-badge">${getOfflineIconSvg('pending')}</span>
+              <span class="home-backup-txt">
+                <span class="home-backup-lbl">Copias de</span>
+                <strong class="home-backup-val">seguridad</strong>
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div class="home-body">
+        <div class="home-hub">
+          ${spotlightHtml}
+
+          <div class="home-menu-grid">
+            <button type="button" class="home-menu-card is-live" data-home-nav="live">
+              <span class="home-menu-icon is-live">${getHomeIconSvg('live')}</span>
+              <span class="home-menu-body">
+                <span class="home-menu-top">
+                  <span class="home-menu-title">Partido en Vivo</span>
+                  <span class="home-menu-pill ${livePillCls}">${livePillText}</span>
+                </span>
+                <span class="home-menu-desc">Control de reloj, jugadores en pista, banquillo y acciones</span>
+              </span>
+              <span class="home-menu-chevron">${getHomeIconSvg('chevron')}</span>
+            </button>
+
+            <button type="button" class="home-menu-card is-matches" data-home-nav="matches">
+              <span class="home-menu-icon is-matches">${getHomeIconSvg('matches')}</span>
+              <span class="home-menu-body">
+                <span class="home-menu-top">
+                  <span class="home-menu-title">Partidos</span>
+                  <span class="home-menu-pill">${matches.length}</span>
+                </span>
+                <span class="home-menu-desc">Crear jornadas, convocatoria, añadir pases e informes</span>
+              </span>
+              <span class="home-menu-chevron">${getHomeIconSvg('chevron')}</span>
+            </button>
+
+            <button type="button" class="home-menu-card is-squad" data-home-nav="squad">
+              <span class="home-menu-icon is-squad">${getHomeIconSvg('squad')}</span>
+              <span class="home-menu-body">
+                <span class="home-menu-top">
+                  <span class="home-menu-title">Equipo y Vestuario</span>
+                  <span class="home-menu-pill">${players.length} jug.</span>
+                </span>
+                <span class="home-menu-desc">Plantilla, fichas individuales, notas y equipación</span>
+              </span>
+              <span class="home-menu-chevron">${getHomeIconSvg('chevron')}</span>
+            </button>
+
+            <button type="button" class="home-menu-card is-stats" data-home-nav="stats">
+              <span class="home-menu-icon is-stats">${getHomeIconSvg('stats')}</span>
+              <span class="home-menu-body">
+                <span class="home-menu-top">
+                  <span class="home-menu-title">Estadísticas</span>
+                  <span class="home-menu-pill">${st.matches} PJ</span>
+                </span>
+                <span class="home-menu-desc">Balance de temporada, líderes y exportación PDF / Excel</span>
+              </span>
+              <span class="home-menu-chevron">${getHomeIconSvg('chevron')}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    updateOfflineStatus();
+
+    const homeBackupBtn = container.querySelector('#btn-home-backup');
+    if (homeBackupBtn) {
+      homeBackupBtn.addEventListener('click', openBackupModal);
+    }
+
+    container.querySelectorAll('[data-home-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        navigateToView(btn.dataset.homeNav);
+      });
+    });
+
+    container.querySelectorAll('[data-home-play]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mId = btn.dataset.homePlay;
+        if (mId && global.FutsalState.setActiveMatch) {
+          global.FutsalState.setActiveMatch(mId);
+        }
+        navigateToView('live');
+      });
+    });
+
+    container.querySelectorAll('[data-home-stats]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mId = btn.dataset.homeStats;
+        if (mId && global.FutsalUIStats && typeof global.FutsalUIStats.openMatchStats === 'function') {
+          global.FutsalUIStats.openMatchStats(mId, 'all', 'home');
+        }
+      });
+    });
+  }
+
   function renderCurrentView(reason) {
     const activeView = global.FutsalState.state.activeView;
     const navHighlightView =
@@ -112,6 +421,7 @@
     updateHeaderBrand();
     syncLiveNavMode();
 
+    if (activeView === 'home') renderHomeView();
     if (activeView === 'live') {
       global.FutsalUILive.renderLiveView(reason);
       syncMenuTriggerAria(
@@ -188,14 +498,24 @@
   }
 
   async function updateOfflineStatus() {
-    const pill = document.getElementById('offline-status-pill');
-    if (!pill) return;
     const info = await getOfflineStatusInfo();
-    pill.className = 'offline-pill ' + info.cls;
-    pill.innerHTML = getOfflineIconSvg(info.cls);
     const label = `${info.shortLabel} · ${info.detail}`;
-    pill.title = label;
-    pill.setAttribute('aria-label', info.shortLabel);
+    const iconSvg = getOfflineIconSvg(info.cls);
+
+    const pill = document.getElementById('offline-status-pill');
+    if (pill) {
+      pill.className = 'offline-pill ' + info.cls;
+      pill.innerHTML = iconSvg;
+      pill.title = label;
+      pill.setAttribute('aria-label', info.shortLabel);
+    }
+
+    const homeBadge = document.getElementById('home-offline-badge');
+    if (homeBadge) {
+      homeBadge.className = 'home-offline-badge ' + info.cls;
+      homeBadge.innerHTML = iconSvg;
+      homeBadge.title = label;
+    }
   }
 
   async function openBackupModal() {
@@ -322,31 +642,20 @@
   }
 
   document.addEventListener('DOMContentLoaded', async () => {
+    const navBrand = document.getElementById('nav-brand');
+    if (navBrand) {
+      navBrand.addEventListener('click', () => navigateToView('home'));
+      navBrand.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          navigateToView('home');
+        }
+      });
+    }
+
     document.querySelectorAll('.nav-tab').forEach((tab) => {
       tab.addEventListener('click', () => {
-        closeLiveNav();
-        if (
-          tab.dataset.view === 'stats' &&
-          global.FutsalUIStats &&
-          typeof global.FutsalUIStats.resetNavigationState === 'function'
-        ) {
-          global.FutsalUIStats.resetNavigationState();
-        }
-        if (
-          tab.dataset.view === 'matches' &&
-          global.FutsalUIMatches &&
-          typeof global.FutsalUIMatches.openListView === 'function'
-        ) {
-          global.FutsalUIMatches.openListView();
-        }
-        if (
-          tab.dataset.view === 'squad' &&
-          global.FutsalUISquad &&
-          typeof global.FutsalUISquad.openListView === 'function'
-        ) {
-          global.FutsalUISquad.openListView();
-        }
-        global.FutsalState.setView(tab.dataset.view);
+        navigateToView(tab.dataset.view);
       });
     });
 

@@ -28,7 +28,7 @@
     pinnedPlayerId: null,
     subEnteringId: null,
     multiSubMode: false,
-    activeView: 'live',
+    activeView: 'home',
     listeners: []
   };
 
@@ -338,6 +338,12 @@
     const savedActiveId = localStorage.getItem('futsal_active_match_id');
     const foundActive = state.matches.find((m) => m.id === savedActiveId);
     state.activeMatchId = foundActive ? foundActive.id : (state.matches[0] ? state.matches[0].id : null);
+
+    const activeOnBoot = state.matches.find((m) => m.id === state.activeMatchId) || null;
+    const isClockRunningOnBoot = Boolean(
+      activeOnBoot && activeOnBoot.liveState && activeOnBoot.liveState.clock && activeOnBoot.liveState.clock.running
+    );
+    state.activeView = isClockRunningOnBoot ? 'live' : 'home';
 
     // Cargar eventos de todos los partidos para estadísticas acumuladas
     const allEvents = await global.FutsalDB.getAll('events');

@@ -9,8 +9,8 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png?v=4" />
   <link rel="stylesheet" href="./css/tokens.css?v=4" />
-  <link rel="stylesheet" href="./css/layout.css?v=44" />
-  <link rel="stylesheet" href="./css/components.css?v=96" />
+  <link rel="stylesheet" href="./css/layout.css?v=46" />
+  <link rel="stylesheet" href="./css/components.css?v=99" />
 </head>
 <body>
   <div class="orientation-hint">
@@ -20,13 +20,14 @@
   <div class="app-shell">
     <!-- Navegación global -->
     <header class="top-nav" id="top-nav">
-      <div class="brand-chip" id="nav-brand">
+      <div class="brand-chip" id="nav-brand" role="button" tabindex="0" title="Ir al menú de Inicio">
         <span id="nav-team-kit" class="kit-mini"></span>
         <span id="nav-team-name">Nuestro Equipo</span>
       </div>
 
       <nav class="nav-tabs" aria-label="Secciones principales">
-        <button class="nav-tab active" data-view="live">Partido en Vivo</button>
+        <button class="nav-tab active" data-view="home">Inicio</button>
+        <button class="nav-tab" data-view="live">Partido en Vivo</button>
         <button class="nav-tab" data-view="matches">Partidos</button>
         <button class="nav-tab" data-view="squad">Equipo</button>
         <button class="nav-tab" data-view="stats">Estadísticas</button>
@@ -42,8 +43,11 @@
     <div id="live-nav-backdrop" class="live-nav-backdrop" aria-hidden="true"></div>
 
     <main class="view-container">
+      <!-- 0. INICIO / MENÚ PRINCIPAL -->
+      <section id="view-home" class="view-panel active"></section>
+
       <!-- 1. PANTALLA PARTIDO EN VIVO -->
-      <section id="view-live" class="view-panel active"></section>
+      <section id="view-live" class="view-panel"></section>
 
       <!-- 2. PARTIDOS Y CONVOCATORIA -->
       <section id="view-matches" class="view-panel"></section>
@@ -71,14 +75,14 @@
   <script defer src="./js/db.js?v=2"></script>
   <script defer src="./js/export.js?v=2"></script>
   <script defer src="./js/timer.js"></script>
-  <script defer src="./js/state.js?v=41"></script>
+  <script defer src="./js/state.js?v=42"></script>
   <script defer src="./js/report.js?v=17"></script>
   <script defer src="./js/ui-kit.js?v=10"></script>
   <script defer src="./js/ui-squad.js?v=33"></script>
   <script defer src="./js/ui-matches.js?v=38"></script>
   <script defer src="./js/ui-live.js?v=64"></script>
   <script defer src="./js/ui-timeline.js?v=10"></script>
-  <script defer src="./js/ui-stats.js?v=19"></script>
-  <script defer src="./js/app.js?v=15"></script>
+  <script defer src="./js/ui-stats.js?v=20"></script>
+  <script defer src="./js/app.js?v=17"></script>
 </body>
 </html>
