@@ -167,6 +167,38 @@
       const t = global.FutsalState.getPlayerLiveTime(match, pId, now);
       node.textContent = global.FutsalTimer.formatElapsedClock(t.totalMs);
     });
+
+    const possPill = document.getElementById('btn-possession-pill');
+    if (possPill) {
+      const poss = global.FutsalState.getLivePossession(match, now);
+      const isAway = global.FutsalState.isMatchAway(match);
+      const hasData = poss.totalMs > 0;
+      const leftPct = hasData ? (isAway ? poss.oppPct : poss.usPct) : null;
+      const rightPct = hasData ? (isAway ? poss.usPct : poss.oppPct) : null;
+      const barLeft = hasData ? leftPct : 50;
+      const barRight = hasData ? rightPct : 50;
+      const leftIsOwner = isAway ? poss.activeOwner === 'opp' : poss.activeOwner === 'us';
+      const rightIsOwner = isAway ? poss.activeOwner === 'us' : poss.activeOwner === 'opp';
+
+      possPill.dataset.owner = poss.activeOwner || 'none';
+      possPill.classList.toggle('is-running', Boolean(match.liveState.clock.running));
+      possPill.classList.toggle('is-paused', !match.liveState.clock.running);
+
+      const leftSideEl = possPill.querySelector('.poss-side.is-left');
+      const rightSideEl = possPill.querySelector('.poss-side.is-right');
+      if (leftSideEl) leftSideEl.classList.toggle('is-active', leftIsOwner);
+      if (rightSideEl) rightSideEl.classList.toggle('is-active', rightIsOwner);
+
+      const leftPctEl = document.getElementById('poss-pct-left');
+      const rightPctEl = document.getElementById('poss-pct-right');
+      if (leftPctEl) leftPctEl.textContent = hasData ? `${leftPct}%` : '—';
+      if (rightPctEl) rightPctEl.textContent = hasData ? `${rightPct}%` : '—';
+
+      const leftBarEl = document.getElementById('poss-bar-left');
+      const rightBarEl = document.getElementById('poss-bar-right');
+      if (leftBarEl) leftBarEl.style.width = `${barLeft}%`;
+      if (rightBarEl) rightBarEl.style.width = `${barRight}%`;
+    }
   }
 
   function computeQuickPlayerStats(match) {
@@ -228,8 +260,6 @@
         return `<svg ${base}><path d="M4 14.5h13.5"/><path d="M13.5 10.5l4 4-4 4"/><path d="M5 7.5l2.5 2.5 5-5"/></svg>`;
       case 'shot_off':
         return `<svg ${base}><path d="M4 19V8h11v11"/><path d="M9 17L19.5 5"/><path d="M14.5 5h5v5"/></svg>`;
-      case 'dribble_fail':
-        return `<svg ${base}><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg>`;
       case 'pass_fail':
         return `<svg ${base}><path d="M4 14.5h13.5"/><path d="M13.5 10.5l4 4-4 4"/><path d="M6 5l4 4M10 5L6 9"/></svg>`;
       case 'goal':
@@ -515,7 +545,7 @@
     }
 
     if (
-      (reason === 'clock' || reason === 'live') &&
+      (reason === 'clock' || reason === 'live' || reason === 'possession' || reason === 'event_light') &&
       renderedLiveMatchId === match.id &&
       container.querySelector('#live-clock-display')
     ) {
@@ -563,6 +593,7 @@
     const phaseLabel = getPhaseLabel(match.status);
     const isAway = global.FutsalState.isMatchAway(match);
     const trackPasses = global.FutsalState.isTrackPassesEnabled(match);
+    const poss = global.FutsalState.getLivePossession(match, Date.now());
 
     const ourDisplay = global.FutsalUIKit.getTeamAcronym(settings.teamName, settings.teamShortName);
     const oppDisplay = global.FutsalUIKit.getTeamAcronym(match.opponentName, match.opponentShortName);
@@ -713,6 +744,21 @@
                 <strong>${goalItems.length}</strong>
                 <small class="fin-scorers-line">${goalItems.length ? goalItems.join(' · ') : 'Sin goles anotados'}</small>
               </div>
+              ${
+                poss.totalMs > 0
+                  ? `<div class="fin-kpi fin-kpi-full">
+                      <div class="fin-poss-head">
+                        <span>Posesión estimada</span>
+                        <strong>${isAway ? `${poss.oppPct}% — ${poss.usPct}%` : `${poss.usPct}% — ${poss.oppPct}%`}</strong>
+                      </div>
+                      <div class="fin-poss-bar" aria-hidden="true">
+                        <span class="fin-poss-fill ${isAway ? 'is-opp' : 'is-us'}" style="width:${isAway ? poss.oppPct : poss.usPct}%"></span>
+                        <span class="fin-poss-fill ${isAway ? 'is-us' : 'is-opp'}" style="width:${isAway ? poss.usPct : poss.oppPct}%"></span>
+                      </div>
+                      <small>${escapeHtml(leftSide.display)} ${global.FutsalTimer.formatElapsedClock(isAway ? poss.oppMs : poss.usMs)} · ${escapeHtml(rightSide.display)} ${global.FutsalTimer.formatElapsedClock(isAway ? poss.usMs : poss.oppMs)}</small>
+                    </div>`
+                  : ''
+              }
             </div>
 
             <div class="fin-actions-grid">
@@ -742,15 +788,57 @@
                   <path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13"/>
                 </svg>
               </button>
-              <div class="match-meta-badge">
-                <div class="match-meta-info">
-                  <span class="meta-dot-indicator" aria-hidden="true"></span>
-                  <span class="meta-jornada">${escapeHtml(match.title)}</span>
-                  <span class="meta-dot">·</span>
-                  <span class="meta-phase">${phaseLabel}</span>
-                  <span class="meta-paused-pill" id="meta-paused-pill" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
-                </div>
-              </div>
+              ${
+                trackPasses && !isFinished
+                  ? (() => {
+                      const hasPoss = poss.totalMs > 0;
+                      const leftIsUs = !isAway;
+                      const rightIsUs = isAway;
+                      const leftIsOwner = leftIsUs ? poss.activeOwner === 'us' : poss.activeOwner === 'opp';
+                      const rightIsOwner = rightIsUs ? poss.activeOwner === 'us' : poss.activeOwner === 'opp';
+                      const leftPctText = hasPoss ? `${leftIsUs ? poss.usPct : poss.oppPct}%` : '—';
+                      const rightPctText = hasPoss ? `${rightIsUs ? poss.usPct : poss.oppPct}%` : '—';
+                      const barLeft = hasPoss ? (leftIsUs ? poss.usPct : poss.oppPct) : 50;
+                      const barRight = hasPoss ? (rightIsUs ? poss.usPct : poss.oppPct) : 50;
+                      return `
+                        <button
+                          type="button"
+                          id="btn-possession-pill"
+                          class="possession-pill ${live.clock.running ? 'is-running' : 'is-paused'}"
+                          data-owner="${poss.activeOwner || 'none'}"
+                          title="Posesión estimada (${escapeHtml(leftSide.display)} vs ${escapeHtml(rightSide.display)}) · Toca para cambiar de equipo"
+                          aria-label="Posesión estimada. Toca para cambiar al otro equipo"
+                        >
+                          <span class="poss-side is-left ${leftIsOwner ? 'is-active' : ''} ${leftIsUs ? 'is-us' : 'is-opp'}">
+                            <span class="poss-dot" aria-hidden="true"></span>
+                            <span class="poss-abbr">${escapeHtml(leftSide.display)}</span>
+                            <span class="poss-pct tabular-num" id="poss-pct-left">${leftPctText}</span>
+                          </span>
+                          <span class="poss-center" aria-hidden="true">
+                            <span class="poss-swap-icon">⇄</span>
+                          </span>
+                          <span class="poss-side is-right ${rightIsOwner ? 'is-active' : ''} ${rightIsUs ? 'is-us' : 'is-opp'}">
+                            <span class="poss-pct tabular-num" id="poss-pct-right">${rightPctText}</span>
+                            <span class="poss-abbr">${escapeHtml(rightSide.display)}</span>
+                            <span class="poss-dot" aria-hidden="true"></span>
+                          </span>
+                          <span class="poss-progress-bar" aria-hidden="true">
+                            <span class="poss-progress-left ${leftIsUs ? 'is-us' : 'is-opp'}" id="poss-bar-left" style="width:${barLeft}%"></span>
+                            <span class="poss-progress-right ${rightIsUs ? 'is-us' : 'is-opp'}" id="poss-bar-right" style="width:${barRight}%"></span>
+                          </span>
+                        </button>
+                      `;
+                    })()
+                  : `<div class="match-meta-badge">
+                      <div class="match-meta-info">
+                        <span class="meta-dot-indicator" aria-hidden="true"></span>
+                        <span class="meta-jornada">${escapeHtml(match.title)}</span>
+                        <span class="meta-dot">·</span>
+                        <span class="meta-phase">${phaseLabel}</span>
+                        <span class="meta-paused-pill" id="meta-paused-pill" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
+                      </div>
+                    </div>`
+              }
             </div>
 
             <div class="clock-panel">
@@ -1004,9 +1092,9 @@
               }
 
               <!-- Fila 2 -->
-              <button type="button" class="action-btn act-zone-neg" data-action="dribble_fail">
-                <span class="action-icon" aria-hidden="true">${getActionIconSvg('dribble_fail')}</span>
-                <span class="action-label">REGATE FALLADO</span>
+              <button type="button" class="action-btn act-zone-neg" data-action="turnover">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('turnover')}</span>
+                <span class="action-label">PÉRDIDA</span>
               </button>
               <button type="button" class="action-btn act-zone-neg" data-action="shot_off">
                 <span class="action-icon" aria-hidden="true">${getActionIconSvg('shot_off')}</span>
@@ -1027,10 +1115,6 @@
                 <span class="action-label">GOL</span>
                 <small>+ Asistencia</small>
               </button>
-              <button type="button" class="action-btn act-zone-neg" data-action="turnover">
-                <span class="action-icon" aria-hidden="true">${getActionIconSvg('turnover')}</span>
-                <span class="action-label">PÉRDIDA</span>
-              </button>
             </div>
           </div>
 
@@ -1040,19 +1124,19 @@
               <span>Defensa y Portería</span>
             </div>
             <div class="defense-grid">
-              <button type="button" class="action-btn act-def-neutral" data-action="recovery">
-                <span class="action-icon" aria-hidden="true">${getActionIconSvg('recovery')}</span>
-                <span class="action-label">RECUPERACIÓN</span>
+              <button type="button" class="action-btn act-conceded" data-action="goal_conceded">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('goal_conceded')}</span>
+                <span class="action-label">GOL ENCAJADO</span>
+                <small>Portero</small>
               </button>
               <button type="button" class="action-btn act-def-neutral" data-action="save">
                 <span class="action-icon" aria-hidden="true">${getActionIconSvg('save')}</span>
                 <span class="action-label">PARADA</span>
                 <small>Portero</small>
               </button>
-              <button type="button" class="action-btn act-conceded" data-action="goal_conceded">
-                <span class="action-icon" aria-hidden="true">${getActionIconSvg('goal_conceded')}</span>
-                <span class="action-label">GOL ENCAJADO</span>
-                <small>Portero</small>
+              <button type="button" class="action-btn act-def-neutral" data-action="recovery">
+                <span class="action-icon" aria-hidden="true">${getActionIconSvg('recovery')}</span>
+                <span class="action-label">RECUPERACIÓN</span>
               </button>
             </div>
           </div>
@@ -1205,6 +1289,15 @@
         }
       });
     });
+
+    // Conmutador manual de Posesión (1 toque)
+    const possPillBtn = container.querySelector('#btn-possession-pill');
+    if (possPillBtn) {
+      possPillBtn.addEventListener('click', () => {
+        global.FutsalUIKit.vibrateTap(14);
+        global.FutsalState.togglePossessionOwner();
+      });
+    }
 
     // Cronómetro
     const startBtn = container.querySelector('#btn-clock-start');
@@ -1403,7 +1496,6 @@
       shot_on: 'TIRO A PUERTA',
       shot_off: 'TIRO FUERA',
       dribble_ok: 'REGATE OK',
-      dribble_fail: 'REGATE FALLADO',
       recovery: 'RECUPERACIÓN',
       goal: 'GOL — ¿Quién marcó?',
       card: 'TARJETA — ¿A quién?'
@@ -1553,6 +1645,40 @@
     }
   }
 
+  function renderPickerPlayerCardHtml(match, player, opts) {
+    const { getPlayerCardCount } = global.FutsalState;
+    const { escapeHtml } = global.FutsalUIKit;
+    const o = opts || {};
+    const isGk = Boolean(o.isGk);
+    const cInfo = getPlayerCardCount(match.id, player.id);
+    const hasCards = cInfo.yellow >= 1 || cInfo.red >= 1;
+    const showLastPassTag = Boolean(o.showLastPassTag);
+    const badgeCount = Number(o.badgeCount) || 0;
+    const classes = ['picker-player-btn'];
+    if (isGk) classes.push('is-gk');
+    if (o.extraClass) classes.push(o.extraClass);
+
+    return `
+      <button type="button" class="${classes.join(' ')}" ${o.attrName}="${escapeHtml(player.id)}">
+        <span class="picker-dorsal">${player.number}</span>
+        <div class="picker-info">
+          <span class="picker-name">${escapeHtml(player.name)}</span>
+          ${
+            isGk || showLastPassTag || hasCards
+              ? `<div class="picker-subline">
+                  ${isGk ? '<span class="gk-pill">POR</span>' : ''}
+                  ${showLastPassTag ? '<span class="tag-entra">ÚLTIMO PASE</span>' : ''}
+                  ${cInfo.yellow >= 1 ? '<span class="card-dot yellow"></span>' : ''}
+                  ${cInfo.red >= 1 ? '<span class="card-dot red"></span>' : ''}
+                </div>`
+              : ''
+          }
+        </div>
+        ${badgeCount > 0 ? `<span class="burst-player-badge">+${badgeCount}</span>` : ''}
+      </button>
+    `;
+  }
+
   // Selector continuo en Modo Cadena para encadenar pases y cerrar la jugada en 1 toque
   function openBurstPassPicker(container, match, initialPlayerId) {
     const overlay = container.querySelector('#actions-picker-overlay');
@@ -1572,139 +1698,152 @@
       countsByPlayer[initialPlayerId] = 1;
     }
 
-    function renderBurstSheet() {
-      const total = sessionHistory.length;
-      const lastPasserId = total > 0 ? sessionHistory[total - 1] : null;
+    const totalInit = sessionHistory.length;
+    const lastInitId = totalInit > 0 ? sessionHistory[totalInit - 1] : null;
 
-      overlay.innerHTML = `
-        <div class="picker-sheet burst-sheet">
-          <div class="picker-header">
-            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-              <h4 class="picker-title"><span class="burst-title-icon">${getActionIconSvg('dribble_ok')}</span><span>Cadena de Pases</span></h4>
-              <span class="burst-count-pill" id="burst-total-pill">${total}</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <button type="button" class="btn btn-picker-action" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${total === 0 ? 'disabled' : ''}>${getActionIconSvg('undo')}</button>
-              <button type="button" class="btn btn-picker-action btn-success" id="picker-cancel-btn">Listo</button>
-            </div>
+    overlay.innerHTML = `
+      <div class="picker-sheet burst-sheet">
+        <div class="picker-header">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <h4 class="picker-title"><span class="burst-title-icon">${getActionIconSvg('dribble_ok')}</span><span>Cadena de Pases</span></h4>
+            <span class="burst-count-pill" id="burst-total-pill">${totalInit}</span>
           </div>
-
-          <div class="picker-players-grid court-2x2">
-            ${courtPlayers
-              .map(({ player, isGk }) => {
-                const cInfo = getPlayerCardCount(match.id, player.id);
-                const pCount = countsByPlayer[player.id] || 0;
-                const isLast = lastPasserId === player.id;
-                return `
-                  <button type="button" class="picker-player-btn ${isGk ? 'is-gk' : ''} ${isLast ? 'burst-last' : ''}" data-burst-pick="${player.id}">
-                    <span class="picker-dorsal">${player.number}</span>
-                    <div class="picker-info">
-                      <span class="picker-name">${escapeHtml(player.name)}</span>
-                      <div class="picker-subline">
-                        ${isGk ? '<span class="gk-pill">POR</span>' : `<span class="picker-pos">${escapeHtml(player.position)}</span>`}
-                        ${cInfo.yellow >= 1 ? '<span class="card-dot yellow"></span>' : ''}
-                        ${cInfo.red >= 1 ? '<span class="card-dot red"></span>' : ''}
-                      </div>
-                    </div>
-                    ${pCount > 0 ? `<span class="burst-player-badge">+${pCount}</span>` : ''}
-                  </button>
-                `;
-              })
-              .join('')}
-          </div>
-
-          <div class="burst-finish-wrap">
-            <div class="burst-finish-label">Fin de jugada (cierra cadena):</div>
-            <div class="burst-finish-bar">
-              <button type="button" class="burst-end-btn end-neg" data-burst-end="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
-              <button type="button" class="burst-end-btn end-neg" data-burst-end="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
-              <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
-              <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
-              <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
-            </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" class="btn btn-picker-action" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${totalInit === 0 ? 'disabled' : ''}>${getActionIconSvg('undo')}</button>
+            <button type="button" class="btn btn-picker-action btn-success" id="picker-cancel-btn">Listo</button>
           </div>
         </div>
-      `;
 
-      overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
-        closeInZonePicker(container);
-      });
+        <div class="picker-players-grid court-2x2">
+          ${courtPlayers
+            .map(({ player, isGk }) =>
+              renderPickerPlayerCardHtml(match, player, {
+                isGk,
+                attrName: 'data-burst-pick',
+                extraClass: lastInitId === player.id ? 'burst-last' : '',
+                badgeCount: countsByPlayer[player.id] || 0
+              })
+            )
+            .join('')}
+        </div>
 
-      overlay.onclick = (e) => {
-        if (e.target === overlay) closeInZonePicker(container);
-      };
+        <div class="burst-finish-wrap">
+          <div class="burst-finish-label">Fin de jugada (cierra cadena):</div>
+          <div class="burst-finish-bar">
+            <button type="button" class="burst-end-btn end-neg" data-burst-end="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
+            <button type="button" class="burst-end-btn end-neg" data-burst-end="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
+            <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
+            <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
+          </div>
+        </div>
+      </div>
+    `;
 
-      const undoBtn = overlay.querySelector('#burst-undo-btn');
-      if (undoBtn) {
-        undoBtn.addEventListener('click', async () => {
-          if (sessionHistory.length === 0) return;
-          const poppedId = sessionHistory.pop();
-          countsByPlayer[poppedId] = Math.max(0, (countsByPlayer[poppedId] || 0) - 1);
-          await undoLastAction();
-          renderBurstSheet();
-        });
-      }
+    function updateBurstSheetDom() {
+      const total = sessionHistory.length;
+      const lastPasserId = total > 0 ? sessionHistory[total - 1] : null;
+      const totalPill = overlay.querySelector('#burst-total-pill');
+      if (totalPill) totalPill.textContent = String(total);
+      const undoEl = overlay.querySelector('#burst-undo-btn');
+      if (undoEl) undoEl.disabled = total === 0;
 
       overlay.querySelectorAll('[data-burst-pick]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const pl = getPlayerById(btn.dataset.burstPick);
-          if (!pl) return;
-          if (navigator.vibrate) navigator.vibrate(15);
-          await recordQuickCounter('passesOk', pl.id, `Pase acertado (${pl.number})`);
-          sessionHistory.push(pl.id);
-          countsByPlayer[pl.id] = (countsByPlayer[pl.id] || 0) + 1;
-          renderBurstSheet();
-        });
-      });
-
-      overlay.querySelectorAll('[data-burst-end]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const endAction = btn.dataset.burstEnd;
-          const endTitles = {
-            pass_fail: 'PASE FALLADO — ¿Quién falló?',
-            turnover: 'PÉRDIDA — ¿Quién la perdió?',
-            shot_on: 'TIRO A PUERTA — ¿Quién tiró?',
-            shot_off: 'TIRO FUERA — ¿Quién tiró?',
-            goal: 'GOL — ¿Quién marcó?'
-          };
-
-          openInZonePlayerPicker(container, match, {
-            title: endTitles[endAction] || 'Elige jugador',
-            cancelLabel: 'Cancelar',
-            onPick: async (player) => {
-              if (navigator.vibrate) navigator.vibrate(18);
-              if (endAction === 'pass_fail') {
-                await recordQuickCounter('passesFail', player.id, `Pase fallado (${player.number})`);
-                showToast(`Pase fallado (${player.number})`);
-                return true;
-              }
-              if (endAction === 'turnover') {
-                await recordQuickCounter('turnovers', player.id, `Pérdida (${player.number})`);
-                showToast(`Pérdida (${player.number})`);
-                return true;
-              }
-              if (endAction === 'goal') {
-                openInZoneAssistPicker(container, match, player, lastPasserId);
-                return false;
-              }
-              const labels = {
-                shot_on: 'TIRO A PUERTA',
-                shot_off: 'TIRO FUERA'
-              };
-              await recordEvent({
-                type: endAction,
-                playerId: player.id,
-                label: `${labels[endAction] || endAction} (${player.number})`
-              });
-              showToast(`${labels[endAction] || endAction} · ${player.number} ${player.name}`);
-              return true;
-            }
-          });
-        });
+        const pId = btn.dataset.burstPick;
+        const pCount = countsByPlayer[pId] || 0;
+        btn.classList.toggle('burst-last', lastPasserId === pId);
+        let badge = btn.querySelector('.burst-player-badge');
+        if (pCount > 0) {
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'burst-player-badge';
+            btn.appendChild(badge);
+          }
+          badge.textContent = `+${pCount}`;
+        } else if (badge) {
+          badge.remove();
+        }
       });
     }
 
-    renderBurstSheet();
+    overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
+      closeInZonePicker(container);
+    });
+
+    overlay.onclick = (e) => {
+      if (e.target === overlay) closeInZonePicker(container);
+    };
+
+    const undoBtn = overlay.querySelector('#burst-undo-btn');
+    if (undoBtn) {
+      undoBtn.addEventListener('click', () => {
+        if (sessionHistory.length === 0) return;
+        const poppedId = sessionHistory.pop();
+        countsByPlayer[poppedId] = Math.max(0, (countsByPlayer[poppedId] || 0) - 1);
+        updateBurstSheetDom();
+        undoLastAction({ light: true });
+      });
+    }
+
+    overlay.querySelectorAll('[data-burst-pick]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pl = getPlayerById(btn.dataset.burstPick);
+        if (!pl) return;
+        if (navigator.vibrate) navigator.vibrate(15);
+        sessionHistory.push(pl.id);
+        countsByPlayer[pl.id] = (countsByPlayer[pl.id] || 0) + 1;
+        updateBurstSheetDom();
+        recordQuickCounter('passesOk', pl.id, `Pase acertado (${pl.number})`);
+      });
+    });
+
+    overlay.querySelectorAll('[data-burst-end]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const endAction = btn.dataset.burstEnd;
+        const endTitles = {
+          pass_fail: 'PASE FALLADO — ¿Quién falló?',
+          turnover: 'PÉRDIDA — ¿Quién la perdió?',
+          shot_on: 'TIRO A PUERTA — ¿Quién tiró?',
+          shot_off: 'TIRO FUERA — ¿Quién tiró?',
+          goal: 'GOL — ¿Quién marcó?'
+        };
+        const lastPasserId = sessionHistory.length > 0 ? sessionHistory[sessionHistory.length - 1] : null;
+
+        openInZonePlayerPicker(container, match, {
+          title: endTitles[endAction] || 'Elige jugador',
+          cancelLabel: 'Cancelar',
+          onPick: async (player) => {
+            if (navigator.vibrate) navigator.vibrate(18);
+            if (endAction === 'pass_fail') {
+              await recordQuickCounter('passesFail', player.id, `Pase fallado (${player.number})`);
+              showToast(`Pase fallado (${player.number})`);
+              return true;
+            }
+            if (endAction === 'turnover') {
+              await recordQuickCounter('turnovers', player.id, `Pérdida (${player.number})`);
+              showToast(`Pérdida (${player.number})`);
+              return true;
+            }
+            if (endAction === 'goal') {
+              openInZoneAssistPicker(container, match, player, lastPasserId);
+              return false;
+            }
+            const labels = {
+              shot_on: 'TIRO A PUERTA',
+              shot_off: 'TIRO FUERA'
+            };
+            await recordEvent({
+              type: endAction,
+              playerId: player.id,
+              label: `${labels[endAction] || endAction} (${player.number})`
+            });
+            showToast(`${labels[endAction] || endAction} · ${player.number} ${player.name}`);
+            return true;
+          }
+        });
+      });
+    });
+
     overlay.classList.add('open');
   }
 
@@ -1727,22 +1866,12 @@
         </div>
         <div class="picker-players-grid court-2x2">
           ${courtPlayers
-            .map(({ player, isGk }) => {
-              const cInfo = getPlayerCardCount(match.id, player.id);
-              return `
-                <button type="button" class="picker-player-btn ${isGk ? 'is-gk' : ''}" data-pick-id="${player.id}">
-                  <span class="picker-dorsal">${player.number}</span>
-                  <div class="picker-info">
-                    <span class="picker-name">${escapeHtml(player.name)}</span>
-                    <div class="picker-subline">
-                      ${isGk ? '<span class="gk-pill">POR</span>' : `<span class="picker-pos">${escapeHtml(player.position)}</span>`}
-                      ${cInfo.yellow >= 1 ? '<span class="card-dot yellow"></span>' : ''}
-                      ${cInfo.red >= 1 ? '<span class="card-dot red"></span>' : ''}
-                    </div>
-                  </div>
-                </button>
-              `;
-            })
+            .map(({ player, isGk }) =>
+              renderPickerPlayerCardHtml(match, player, {
+                isGk,
+                attrName: 'data-pick-id'
+              })
+            )
             .join('')}
         </div>
       </div>
@@ -1790,24 +1919,14 @@
         </div>
         <div class="picker-players-grid court-2x2">
           ${teammates
-            .map((t) => {
-              const isGk = t.id === gkId;
-              const cInfo = getPlayerCardCount(match.id, t.id);
-              return `
-              <button type="button" class="picker-player-btn ${isGk ? 'is-gk' : ''} ${suggestedAssistId === t.id ? 'burst-last' : ''}" data-assist-id="${t.id}">
-                <span class="picker-dorsal">${t.number}</span>
-                <div class="picker-info">
-                  <span class="picker-name">${escapeHtml(t.name)}</span>
-                  <div class="picker-subline">
-                    ${isGk ? '<span class="gk-pill">POR</span>' : `<span class="picker-pos">${escapeHtml(t.position)}</span>`}
-                    ${suggestedAssistId === t.id ? '<span class="tag-entra">ÚLTIMO PASE</span>' : ''}
-                    ${cInfo.yellow >= 1 ? '<span class="card-dot yellow"></span>' : ''}
-                    ${cInfo.red >= 1 ? '<span class="card-dot red"></span>' : ''}
-                  </div>
-                </div>
-              </button>
-            `;
-            })
+            .map((t) =>
+              renderPickerPlayerCardHtml(match, t, {
+                isGk: t.id === gkId,
+                attrName: 'data-assist-id',
+                extraClass: suggestedAssistId === t.id ? 'burst-last' : '',
+                showLastPassTag: suggestedAssistId === t.id
+              })
+            )
             .join('')}
           <button type="button" class="picker-player-btn full-span" data-assist-id="">
             Sin asistencia

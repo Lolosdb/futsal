@@ -18,6 +18,7 @@
 
   // Historial Deshacer en memoria para no inflar IndexedDB ni los backups JSON
   const undoStacksByMatch = {};
+  const dbQueuesByMatch = {};
 
   const state = {
     settings: Object.assign({}, DEFAULT_SETTINGS),
@@ -43,7 +44,18 @@
   }
 
   function clone(obj) {
+    if (typeof structuredClone === 'function') {
+      return structuredClone(obj);
+    }
     return JSON.parse(JSON.stringify(obj));
+  }
+
+  function queueMatchDbTask(matchId, taskFn) {
+    if (!matchId) return Promise.resolve().then(taskFn);
+    const prev = dbQueuesByMatch[matchId] || Promise.resolve();
+    const next = prev.catch(() => {}).then(taskFn);
+    dbQueuesByMatch[matchId] = next;
+    return next;
   }
 
   function subscribe(fn) {
@@ -109,7 +121,14 @@
         startedAt: null
       },
       counters: createEmptyCounters(),
-      playerTimes
+      playerTimes,
+      possession: {
+        activeOwner: null,
+        usH1Ms: 0,
+        oppH1Ms: 0,
+        usH2Ms: 0,
+        oppH2Ms: 0
+      }
     };
   }
 
@@ -161,6 +180,10 @@
     if (startClockNow && (match.status === 'half1' || match.status === 'half2') && !clock.running && clock.remainingMs > 0) {
       clock.running = true;
       clock.lastStartedAt = Date.now();
+      if (isTrackPassesEnabled(match)) {
+        const pos = ensurePossession(live);
+        if (!pos.activeOwner) pos.activeOwner = 'opp';
+      }
     }
   }
 
@@ -188,6 +211,64 @@
     return live.playerTimes;
   }
 
+  function ensurePossession(live) {
+    if (!live.possession || typeof live.possession !== 'object') {
+      live.possession = {
+        activeOwner: null,
+        usH1Ms: 0,
+        oppH1Ms: 0,
+        usH2Ms: 0,
+        oppH2Ms: 0
+      };
+    } else {
+      if (live.possession.activeOwner !== 'us' && live.possession.activeOwner !== 'opp') {
+        live.possession.activeOwner = null;
+      }
+      live.possession.usH1Ms = Math.max(0, Number(live.possession.usH1Ms) || 0);
+      live.possession.oppH1Ms = Math.max(0, Number(live.possession.oppH1Ms) || 0);
+      live.possession.usH2Ms = Math.max(0, Number(live.possession.usH2Ms) || 0);
+      live.possession.oppH2Ms = Math.max(0, Number(live.possession.oppH2Ms) || 0);
+    }
+    return live.possession;
+  }
+
+  function getPossessionOwnerForAction(actionType) {
+    if (
+      actionType === 'passesOk' ||
+      actionType === 'pass_ok' ||
+      actionType === 'dribble_ok' ||
+      actionType === 'recovery' ||
+      actionType === 'save' ||
+      actionType === 'corner_for' ||
+      actionType === 'foul_for'
+    ) {
+      return 'us';
+    }
+    if (
+      actionType === 'passesFail' ||
+      actionType === 'pass_fail' ||
+      actionType === 'turnovers' ||
+      actionType === 'turnover' ||
+      actionType === 'shot_off' ||
+      actionType === 'shot_on' ||
+      actionType === 'goal' ||
+      actionType === 'goal_conceded' ||
+      actionType === 'corner_against' ||
+      actionType === 'foul_against'
+    ) {
+      return 'opp';
+    }
+    return null;
+  }
+
+  function applyPossessionForAction(match, actionType) {
+    if (!match || !match.liveState || !isTrackPassesEnabled(match)) return;
+    const nextOwner = getPossessionOwnerForAction(actionType);
+    if (!nextOwner) return;
+    const pos = ensurePossession(match.liveState);
+    pos.activeOwner = nextOwner;
+  }
+
   function getRunningDeltaMs(clock, now) {
     if (!clock || !clock.running || !clock.lastStartedAt) return 0;
     return Math.min(clock.remainingMs, Math.max(0, (now || Date.now()) - clock.lastStartedAt));
@@ -208,6 +289,16 @@
         times[id].stintMs += deltaMs;
         times[id].totalMs += deltaMs;
       });
+      if (isTrackPassesEnabled(match)) {
+        const pos = ensurePossession(live);
+        if (pos.activeOwner === 'us') {
+          if (clock.half === 2) pos.usH2Ms += deltaMs;
+          else pos.usH1Ms += deltaMs;
+        } else if (pos.activeOwner === 'opp') {
+          if (clock.half === 2) pos.oppH2Ms += deltaMs;
+          else pos.oppH1Ms += deltaMs;
+        }
+      }
       ensurePenalties(live).forEach((pen) => {
         if (!pen.completed && pen.remainingMs > 0) {
           pen.remainingMs = Math.max(0, pen.remainingMs - deltaMs);
@@ -219,6 +310,60 @@
       clock.remainingMs = Math.max(0, clock.remainingMs - deltaMs);
     }
     clock.lastStartedAt = ts;
+  }
+
+  function getLivePossession(match, now) {
+    const empty = {
+      activeOwner: null,
+      usH1Ms: 0,
+      oppH1Ms: 0,
+      usH2Ms: 0,
+      oppH2Ms: 0,
+      usMs: 0,
+      oppMs: 0,
+      totalMs: 0,
+      usPct: 0,
+      oppPct: 0
+    };
+    if (!match || !match.liveState) return empty;
+    const live = match.liveState;
+    const pos = ensurePossession(live);
+    let usH1Ms = pos.usH1Ms;
+    let oppH1Ms = pos.oppH1Ms;
+    let usH2Ms = pos.usH2Ms;
+    let oppH2Ms = pos.oppH2Ms;
+
+    if (isTrackPassesEnabled(match) && live.clock && live.clock.running) {
+      const deltaMs = getRunningDeltaMs(live.clock, now);
+      if (deltaMs > 0) {
+        if (pos.activeOwner === 'us') {
+          if (live.clock.half === 2) usH2Ms += deltaMs;
+          else usH1Ms += deltaMs;
+        } else if (pos.activeOwner === 'opp') {
+          if (live.clock.half === 2) oppH2Ms += deltaMs;
+          else oppH1Ms += deltaMs;
+        }
+      }
+    }
+
+    const usMs = usH1Ms + usH2Ms;
+    const oppMs = oppH1Ms + oppH2Ms;
+    const totalMs = usMs + oppMs;
+    const usPct = totalMs > 0 ? Math.round((usMs / totalMs) * 100) : 0;
+    const oppPct = totalMs > 0 ? 100 - usPct : 0;
+
+    return {
+      activeOwner: pos.activeOwner,
+      usH1Ms,
+      oppH1Ms,
+      usH2Ms,
+      oppH2Ms,
+      usMs,
+      oppMs,
+      totalMs,
+      usPct,
+      oppPct
+    };
   }
 
   function getLivePenalties(match, now) {
@@ -615,6 +760,9 @@
     const match = state.matches.find((m) => m.id === matchId);
     if (!match) return;
     const { starters, bench, halfMinutes, ...metaUpdates } = updates;
+    if (match.liveState && 'trackPasses' in metaUpdates) {
+      consolidateRunningPlayerTimes(match, Date.now());
+    }
     Object.assign(match, metaUpdates);
 
     if (match.status === 'pre' && Array.isArray(starters) && Array.isArray(bench)) {
@@ -673,7 +821,6 @@
     shot_on: 'Tiro a puerta',
     shot_off: 'Tiro fuera',
     dribble_ok: 'Regate con éxito',
-    dribble_fail: 'Regate fallado',
     recovery: 'Recuperación',
     save: 'Parada',
     card_yellow: 'Tarjeta amarilla',
@@ -684,6 +831,10 @@
     foul_for: 'Falta a favor',
     foul_against: 'Falta en contra',
     timeout: 'Tiempo muerto'
+  };
+
+  const LEGACY_EVENT_LABELS = {
+    dribble_fail: 'Regate fallado (hist.)'
   };
 
   const QUICK_COUNTER_LABELS = {
@@ -709,7 +860,7 @@
       }
       return 'Tiempo muerto';
     }
-    const base = EVENT_BASE_LABELS[ev.type] || ev.type;
+    const base = EVENT_BASE_LABELS[ev.type] || LEGACY_EVENT_LABELS[ev.type] || ev.type;
     if (ev.type === 'goal') {
       const scorer = ev.playerId ? getPlayerById(ev.playerId) : null;
       const assist = ev.assistPlayerId ? getPlayerById(ev.assistPlayerId) : null;
@@ -771,7 +922,7 @@
         playerText: cleanedNote || 'Equipo'
       };
     }
-    const actionTitle = EVENT_BASE_LABELS[ev.type] || ev.type || null;
+    const actionTitle = EVENT_BASE_LABELS[ev.type] || LEGACY_EVENT_LABELS[ev.type] || ev.type || null;
     if (ev.playerId) {
       const p = getPlayerById(ev.playerId);
       if (p) {
@@ -853,11 +1004,29 @@
     }
   }
 
-  async function persistMatch(match) {
-    if (match && match.liveState && 'undoStack' in match.liveState) {
-      delete match.liveState.undoStack;
+  function persistMatch(match) {
+    if (!match) return Promise.resolve();
+    const snapshot = clone(match);
+    if (snapshot.liveState && 'undoStack' in snapshot.liveState) {
+      delete snapshot.liveState.undoStack;
     }
-    await global.FutsalDB.put('matches', match);
+    return queueMatchDbTask(match.id, () => global.FutsalDB.put('matches', snapshot));
+  }
+
+  function persistMatchInBackground(match, extraTask) {
+    if (!match) return;
+    const snapshot = clone(match);
+    if (snapshot.liveState && 'undoStack' in snapshot.liveState) {
+      delete snapshot.liveState.undoStack;
+    }
+    queueMatchDbTask(match.id, async () => {
+      if (typeof extraTask === 'function') {
+        await extraTask();
+      }
+      await global.FutsalDB.put('matches', snapshot);
+    }).catch((err) => {
+      console.error('Background persist error:', err);
+    });
   }
 
   // Reloj
@@ -883,8 +1052,25 @@
     }
     clock.running = true;
     clock.lastStartedAt = Date.now();
-    await persistMatch(match);
+    if (isTrackPassesEnabled(match)) {
+      const pos = ensurePossession(match.liveState);
+      if (!pos.activeOwner) {
+        pos.activeOwner = 'opp';
+      }
+    }
     notify('clock');
+    persistMatchInBackground(match);
+  }
+
+  async function togglePossessionOwner() {
+    const match = getActiveMatch();
+    if (!match || !match.liveState || !isTrackPassesEnabled(match)) return null;
+    consolidateRunningPlayerTimes(match, Date.now());
+    const pos = ensurePossession(match.liveState);
+    pos.activeOwner = pos.activeOwner === 'us' ? 'opp' : 'us';
+    notify('possession');
+    persistMatchInBackground(match);
+    return pos.activeOwner;
   }
 
   async function pauseClock() {
@@ -895,8 +1081,8 @@
     consolidateRunningPlayerTimes(match, Date.now());
     clock.running = false;
     clock.lastStartedAt = null;
-    await persistMatch(match);
     notify('clock');
+    persistMatchInBackground(match);
   }
 
   async function toggleClock() {
@@ -934,10 +1120,16 @@
     clock.running = false;
     clock.lastStartedAt = null;
     clock.remainingMs = clock.durationMs || global.FutsalTimer.HALF_DURATION_MS;
+    const pos = ensurePossession(live);
+    pos.activeOwner = null;
     if (clock.half === 2) {
       live.half2RemainingMs = clock.remainingMs;
+      pos.usH2Ms = 0;
+      pos.oppH2Ms = 0;
     } else {
       live.half1RemainingMs = clock.remainingMs;
+      pos.usH1Ms = 0;
+      pos.oppH1Ms = 0;
     }
     await persistMatch(match);
     notify('clock');
@@ -1005,7 +1197,9 @@
 
     match.status = newStatus;
 
-    if (newStatus === 'half1') {
+    if (newStatus === 'pre') {
+      ensurePossession(live).activeOwner = null;
+    } else if (newStatus === 'half1') {
       clock.half = 1;
       if (typeof live.half1RemainingMs === 'number') {
         clock.remainingMs = live.half1RemainingMs;
@@ -1015,6 +1209,7 @@
       ht.running = false;
       ht.startedAt = null;
     } else if (newStatus === 'halftime') {
+      ensurePossession(live).activeOwner = null;
       // Al entrar al Descanso desde pre/1.ª parte, preparamos la 2.ª parte sin borrar faltas ya registradas en la 2.ª parte
       clock.half = 2;
       if (prevStatus === 'pre' || prevStatus === 'half1') {
@@ -1055,6 +1250,7 @@
       ht.running = false;
       ht.startedAt = null;
     } else if (newStatus === 'finished') {
+      ensurePossession(live).activeOwner = null;
       const ht = ensureHalftimeTimer(live);
       ht.open = false;
       ht.running = false;
@@ -1084,6 +1280,7 @@
         actionTitle: 'Fin 1.ª Parte',
         playerText: 'Descanso'
       });
+      ensurePossession(live).activeOwner = null;
       live.half1RemainingMs = 0;
       match.status = 'halftime';
       clock.half = 2;
@@ -1178,6 +1375,10 @@
       }
       clock.running = true;
       clock.lastStartedAt = Date.now();
+      if (isTrackPassesEnabled(match)) {
+        const pos = ensurePossession(live);
+        if (!pos.activeOwner) pos.activeOwner = 'opp';
+      }
     }
 
     await persistMatch(match);
@@ -1209,6 +1410,7 @@
   async function recordQuickCounter(counterKey, playerId, label) {
     const match = getActiveMatch();
     if (!match) return null;
+    consolidateRunningPlayerTimes(match, Date.now());
     const base = QUICK_COUNTER_LABELS[counterKey] || counterKey;
     const p = playerId ? getPlayerById(playerId) : null;
     let cleanLabel = typeof label === 'string' ? stripHashFromNumber(label.trim()) : '';
@@ -1220,11 +1422,12 @@
       playerText: formatPlayerTag(p) || 'Equipo'
     });
     ensureMatchStartedOnAction(match, true);
+    applyPossessionForAction(match, counterKey);
     const counters = match.liveState.counters;
     if (!counters[counterKey]) counters[counterKey] = {};
     counters[counterKey][playerId] = (counters[counterKey][playerId] || 0) + 1;
-    await persistMatch(match);
     notify('live');
+    persistMatchInBackground(match);
     return true;
   }
 
@@ -1262,15 +1465,12 @@
     if (!match) return null;
 
     const live = match.liveState;
+    consolidateRunningPlayerTimes(match, Date.now());
     const isCardExpulsion =
       Boolean(payload.playerId) &&
       (payload.type === 'card_red' ||
         (payload.type === 'card_yellow' && getPlayerCardCount(match.id, payload.playerId).yellow >= 1));
     const expelledOnCourt = isCardExpulsion && live.onCourtIds.includes(payload.playerId);
-
-    if (expelledOnCourt) {
-      consolidateRunningPlayerTimes(match, Date.now());
-    }
 
     const clock = live.clock;
     const remainingMs = global.FutsalTimer.getRemainingMs(clock);
@@ -1320,6 +1520,7 @@
 
     pushUndo(match, actionLabel, ev.id, resolveEventActionParts(ev));
     ensureMatchStartedOnAction(match, payload.type !== 'timeout');
+    applyPossessionForAction(match, payload.type);
 
     let penaltyReleasedByGoal = false;
     if (payload.type === 'goal') {
@@ -1376,13 +1577,19 @@
     if (!state.eventsByMatch[match.id]) state.eventsByMatch[match.id] = [];
     state.eventsByMatch[match.id].push(ev);
 
-    await Promise.all([
-      global.FutsalDB.put('events', ev),
-      persistMatch(match)
-    ]);
+    const isLightEvent =
+      payload.type === 'shot_on' ||
+      payload.type === 'shot_off' ||
+      payload.type === 'dribble_ok' ||
+      payload.type === 'recovery' ||
+      payload.type === 'corner_for' ||
+      payload.type === 'corner_against';
 
     state.lastPenaltyReleasedAt = penaltyReleasedByGoal ? Date.now() : 0;
-    notify('event');
+    notify(isLightEvent ? 'event_light' : 'event');
+
+    const evSnapshot = clone(ev);
+    persistMatchInBackground(match, () => global.FutsalDB.put('events', evSnapshot));
     return ev;
   }
 
@@ -1418,7 +1625,7 @@
     ev.playerId = playerId;
     const p = playerId ? getPlayerById(playerId) : null;
     if (p) {
-      const baseLabel = EVENT_BASE_LABELS[ev.type] || ev.label || ev.type;
+      const baseLabel = EVENT_BASE_LABELS[ev.type] || LEGACY_EVENT_LABELS[ev.type] || ev.label || ev.type;
       const enrichedLabel = `${baseLabel} (${p.number} ${p.name})`;
       ev.label = enrichedLabel;
       const parts = resolveEventActionParts(ev);
@@ -1432,8 +1639,11 @@
         }
       }
     }
-    await global.FutsalDB.put('events', ev);
     notify('event');
+    const evSnapshot = clone(ev);
+    queueMatchDbTask(match.id, () => global.FutsalDB.put('events', evSnapshot)).catch((err) => {
+      console.error('Background event update error:', err);
+    });
   }
 
   // Sustitución en 2 toques (Banquillo -> Pista)
@@ -1607,7 +1817,7 @@
     notify('gk');
   }
 
-  async function undoLastAction() {
+  async function undoLastAction(options) {
     const match = getActiveMatch();
     const stack = match ? undoStacksByMatch[match.id] : null;
     if (!match || !Array.isArray(stack) || stack.length === 0) {
@@ -1620,11 +1830,13 @@
     const beforeCourtIds = (match.liveState.onCourtIds || []).slice();
     let preservedClock = null;
     let preservedPlayerTimes = null;
+    let preservedPossession = null;
 
     if (!isClockChangingUndo) {
       consolidateRunningPlayerTimes(match, now);
       preservedClock = clone(match.liveState.clock);
       preservedPlayerTimes = clone(match.liveState.playerTimes || {});
+      preservedPossession = clone(ensurePossession(match.liveState));
     }
 
     const last = stack.pop();
@@ -1636,6 +1848,13 @@
     // Si no estamos deshaciendo un reinicio/cambio de fase, conservar el tiempo real transcurrido
     if (!isClockChangingUndo && preservedClock) {
       match.liveState.clock = preservedClock;
+      const restoredPos = ensurePossession(match.liveState);
+      if (preservedPossession) {
+        restoredPos.usH1Ms = preservedPossession.usH1Ms;
+        restoredPos.oppH1Ms = preservedPossession.oppH1Ms;
+        restoredPos.usH2Ms = preservedPossession.usH2Ms;
+        restoredPos.oppH2Ms = preservedPossession.oppH2Ms;
+      }
       const afterCourtIds = match.liveState.onCourtIds || [];
       const lineupChanged =
         beforeCourtIds.length !== afterCourtIds.length ||
@@ -1661,13 +1880,13 @@
       match.liveState.clock.lastStartedAt = null;
     }
 
+    let removedEventId = null;
     if (last.addedEventId) {
+      removedEventId = last.addedEventId;
       const list = state.eventsByMatch[match.id] || [];
-      state.eventsByMatch[match.id] = list.filter((e) => e.id !== last.addedEventId);
-      await global.FutsalDB.remove('events', last.addedEventId);
+      state.eventsByMatch[match.id] = list.filter((e) => e.id !== removedEventId);
     }
 
-    await persistMatch(match);
     if (
       state.pinnedPlayerId &&
       (!(match.liveState.onCourtIds || []).includes(state.pinnedPlayerId) ||
@@ -1675,7 +1894,11 @@
     ) {
       state.pinnedPlayerId = null;
     }
-    notify('undo');
+    notify(options && options.light ? 'live' : 'undo');
+    persistMatchInBackground(
+      match,
+      removedEventId ? () => global.FutsalDB.remove('events', removedEventId) : null
+    );
     return last.label;
   }
 
@@ -1778,6 +2001,7 @@
     getActiveHalfForDisplay,
     getPlayerCardCount,
     getPlayerLiveTime,
+    getLivePossession,
     getLivePenalties,
     getHalftimeRemainingMs,
     saveTeamSettings,
@@ -1801,6 +2025,7 @@
     startClock,
     pauseClock,
     toggleClock,
+    togglePossessionOwner,
     resetCurrentHalfClock,
     adjustClockSeconds,
     setExactClock,

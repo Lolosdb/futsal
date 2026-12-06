@@ -7,7 +7,6 @@
     shot_on: 'Tiro a puerta',
     shot_off: 'Tiro fuera',
     dribble_ok: 'Regate con éxito',
-    dribble_fail: 'Regate fallado',
     recovery: 'Recuperación',
     save: 'Parada',
     card_yellow: 'Tarjeta amarilla',
@@ -18,6 +17,11 @@
     foul_for: 'Falta a favor',
     foul_against: 'Falta en contra',
     timeout: 'Tiempo muerto'
+  };
+
+  // Fallback de solo lectura para eventos legados guardados en IndexedDB
+  const LEGACY_EVENT_TEXT_LABELS = {
+    dribble_fail: 'Regate fallado (hist.)'
   };
 
   function pctNum(part, total) {
@@ -105,7 +109,6 @@
           shotsOn: 0,
           shotsOff: 0,
           dribbleOk: 0,
-          dribbleFail: 0,
           recoveries: 0,
           foulsCommitted: 0,
           foulsReceived: 0,
@@ -139,7 +142,6 @@
       shotsOn: 0,
       shotsOff: 0,
       dribbleOk: 0,
-      dribbleFail: 0,
       recoveries: 0,
       saves: 0,
       yellow: 0,
@@ -225,9 +227,6 @@
       } else if (ev.type === 'dribble_ok') {
         team.dribbleOk += 1;
         if (pr) pr.dribbleOk += 1;
-      } else if (ev.type === 'dribble_fail') {
-        team.dribbleFail += 1;
-        if (pr) pr.dribbleFail += 1;
       } else if (ev.type === 'recovery') {
         team.recoveries += 1;
         if (pr) pr.recoveries += 1;
@@ -311,9 +310,8 @@
         halfNum: ev.half === 2 ? 2 : 1,
         minute: global.FutsalTimer.formatMatchMinute(ev.half, ev.elapsedSec || 0),
         clockSec: global.FutsalTimer.formatClock((ev.elapsedSec || 0) * 1000),
-        remaining: global.FutsalTimer.formatClock(ev.remainingMs || 0),
         type: ev.type,
-        label: stripHashFromNumber(EVENT_TEXT_LABELS[ev.type] || ev.type),
+        label: stripHashFromNumber(EVENT_TEXT_LABELS[ev.type] || LEGACY_EVENT_TEXT_LABELS[ev.type] || ev.type),
         player: ev.type === 'sub' ? formatPlayerText(ev.playerInId) : formatPlayerText(ev.playerId),
         other:
           ev.type === 'sub'
@@ -349,12 +347,18 @@
         ? 'DERROTA'
         : 'EMPATE';
 
+    const possession =
+      global.FutsalState && typeof global.FutsalState.getLivePossession === 'function'
+        ? global.FutsalState.getLivePossession(match)
+        : { usH1Ms: 0, oppH1Ms: 0, usH2Ms: 0, oppH2Ms: 0, usMs: 0, oppMs: 0, totalMs: 0, usPct: 0, oppPct: 0 };
+
     return {
       match,
       settings,
       durationMin,
       resultText,
       team,
+      possession,
       timeouts: {
         teamUsed: (timeouts.teamH1 ? 1 : 0) + (timeouts.teamH2 ? 1 : 0),
         oppUsed: (timeouts.oppH1 ? 1 : 0) + (timeouts.oppH2 ? 1 : 0),
@@ -596,7 +600,7 @@
 
   function downloadMatchPDF(match) {
     const data = buildMatchReport(match);
-    const { settings, team, goalScorers, rows, timeline, durationMin, resultText } = data;
+    const { settings, team, possession, goalScorers, rows, timeline, durationMin, resultText } = data;
     const pdfPct = (part, total) => (total > 0 ? `${pctNum(part, total)}%` : '—');
     const pdf = createPdfPageBuilder();
     const M = 32;
@@ -697,10 +701,8 @@
     const kpiW = (CW - kpiGap * 3) / 4;
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
-    const dribTot = team.dribbleOk + team.dribbleFail;
     const passPct = pctNum(team.passesOk, passTot);
     const shotPct = pctNum(team.shotsOn, shotTot);
-    const dribPct = pctNum(team.dribbleOk, dribTot);
 
     const kpis = [
       {
@@ -711,12 +713,15 @@
       {
         title: 'PASES (% ACIERTO)',
         big: passTot > 0 ? `${passPct}%  (${team.passesOk}/${passTot})` : 'Sin registro',
-        sub: `Fallados: ${team.passesFail} · Pérdidas: ${team.turnovers}`
+        sub:
+          possession && possession.totalMs > 0
+            ? `Fallados: ${team.passesFail} · Pérd: ${team.turnovers} · Pos: ${possession.usPct}%-${possession.oppPct}%`
+            : `Fallados: ${team.passesFail} · Pérdidas: ${team.turnovers}`
       },
       {
         title: 'TIROS Y REGATES',
         big: shotTot > 0 ? `${team.shotsOn}/${shotTot} Tiros (${shotPct}%)` : '0 tiros registrados',
-        sub: dribTot > 0 ? `Regates: ${team.dribbleOk}/${dribTot} (${dribPct}%)` : 'Sin regates registrados'
+        sub: team.dribbleOk > 0 ? `Regates con éxito: ${team.dribbleOk}` : 'Sin regates registrados'
       },
       {
         title: 'DEFENSA Y PORTERÍA',
@@ -760,7 +765,6 @@
       { key: 'sof', label: 'TF', w: 24, align: 'center' },
       { key: 'sp', label: '%T', w: 30, align: 'center' },
       { key: 'dok', label: 'R+', w: 24, align: 'center' },
-      { key: 'df', label: 'R-', w: 24, align: 'center' },
       { key: 'rec', label: 'Rec', w: 26, align: 'center' },
       { key: 'fc', label: 'FC', w: 24, align: 'center' },
       { key: 'fr', label: 'FR', w: 24, align: 'center' },
@@ -842,7 +846,6 @@
           sof: r.shotsOff,
           sp: pdfPct(r.shotsOn, r.shotsOn + r.shotsOff),
           dok: r.dribbleOk,
-          df: r.dribbleFail,
           rec: r.recoveries,
           fc: r.foulsCommitted,
           fr: r.foulsReceived,
@@ -883,7 +886,6 @@
         sof: team.shotsOff,
         sp: pdfPct(team.shotsOn, shotTot),
         dok: team.dribbleOk,
-        df: team.dribbleFail,
         rec: team.recoveries,
         fc: totFc,
         fr: totFr,
@@ -927,7 +929,7 @@
       CW - 16
     );
     pdf.text(
-      'Regate y defensa: R+/R- = Regates OK/Fall. · Rec = Recuperaciones · FC/FR = Faltas Com./Rec. · TA/TR = Amarillas/Rojas · Par/Enc = Paradas/Encajados',
+      'Regate y defensa: R+ = Regates con éxito · Rec = Recuperaciones · FC/FR = Faltas Com./Rec. · TA/TR = Amarillas/Rojas · Par/Enc = Paradas/Encajados',
       M + 8,
       y + 36,
       7,
@@ -997,9 +999,8 @@
     const halfW = (CW - colGap) / 2;
     const evCols = [
       { label: 'Parte / Min', w: 72 },
-      { label: 'Reloj', w: 40 },
-      { label: 'Evento', w: 112 },
-      { label: 'Detalle', w: halfW - 224 }
+      { label: 'Evento', w: 118 },
+      { label: 'Detalle', w: halfW - 190 }
     ];
 
     const drawTimelineHeader = (startX, topY) => {
@@ -1026,8 +1027,6 @@
       let cx = startX;
       pdf.text(ev.minute, cx + 5, topY + 10, 7.3, true, DARK, 'left', evCols[0].w - 8);
       cx += evCols[0].w;
-      pdf.text(ev.remaining, cx + 5, topY + 10, 7.3, false, MUTED, 'left', evCols[1].w - 8);
-      cx += evCols[1].w;
       const evColor =
         ev.type === 'goal'
           ? GREEN
@@ -1038,9 +1037,9 @@
           : ev.type === 'substitution'
           ? BLUE
           : DARK;
-      pdf.text(stripHashFromNumber(ev.label), cx + 5, topY + 10, 7.3, ev.type === 'goal', evColor, 'left', evCols[2].w - 8);
-      cx += evCols[2].w;
-      pdf.text(stripHashFromNumber(ev.detail), cx + 5, topY + 10, 7.3, false, DARK, 'left', evCols[3].w - 8);
+      pdf.text(stripHashFromNumber(ev.label), cx + 5, topY + 10, 7.3, ev.type === 'goal', evColor, 'left', evCols[1].w - 8);
+      cx += evCols[1].w;
+      pdf.text(stripHashFromNumber(ev.detail), cx + 5, topY + 10, 7.3, false, DARK, 'left', evCols[2].w - 8);
       return topY + rowH;
     };
 
@@ -1489,19 +1488,19 @@
       { v: 'GOL', s: XS.GRP_GOL }, { v: '', s: XS.GRP_GOL },
       { v: 'CONTROL Y PASE', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL },
       { v: 'TIRO', s: XS.GRP_TIRO }, { v: '', s: XS.GRP_TIRO }, { v: '', s: XS.GRP_TIRO },
-      { v: 'REGATE', s: XS.GRP_REGATE }, { v: '', s: XS.GRP_REGATE }, { v: '', s: XS.GRP_REGATE },
+      { v: 'REGATE', s: XS.GRP_REGATE },
       { v: 'DEFENSA', s: XS.GRP_DEFENSA }, { v: '', s: XS.GRP_DEFENSA }, { v: '', s: XS.GRP_DEFENSA },
       { v: 'DISCIPLINA Y PORTERÍA', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }
     ];
     const headers = [
       'Dorsal', 'Jugador', 'Posición', col4Label, col5Label, col6Label, '+/-',
       'Goles', 'Asist.', 'P. OK', 'P. Fall.', '% Pase', 'Pérd.',
-      'T. Pta.', 'T. Fue.', '% Tiro', 'Reg. OK', 'Reg. F.', '% Reg.',
+      'T. Pta.', 'T. Fue.', '% Tiro', 'Reg. OK',
       'Recup.', 'F. Com.', 'F. Rec.', 'TA', 'TR', 'Par.', 'Enc.'
     ].map((h) => ({ v: h, s: XS.TH }));
 
     const sheetRows = [
-      { h: 34, cells: [Object.assign({ v: titleBanner, s: XS.BANNER }), ...Array(25).fill({ v: '', s: XS.BANNER })] },
+      { h: 34, cells: [Object.assign({ v: titleBanner, s: XS.BANNER }), ...Array(23).fill({ v: '', s: XS.BANNER })] },
       { h: 24, cells: groupRow },
       { h: 32, cells: headers }
     ];
@@ -1520,7 +1519,6 @@
       const dorsalVal = Number(r.player.number);
       const passTot = r.passesOk + r.passesFail;
       const shotTot = r.shotsOn + r.shotsOff;
-      const dribTot = r.dribbleOk + r.dribbleFail;
 
       sheetRows.push({
         h: 23,
@@ -1542,8 +1540,6 @@
           { v: r.shotsOff, s: numC },
           { v: shotTot > 0 ? r.shotsOn / shotTot : 0, s: pctC },
           { v: r.dribbleOk, s: numC },
-          { v: r.dribbleFail, s: numC },
-          { v: dribTot > 0 ? r.dribbleOk / dribTot : 0, s: pctC },
           { v: r.recoveries, s: numC },
           { v: r.foulsCommitted, s: numC },
           { v: r.foulsReceived, s: numC },
@@ -1557,7 +1553,6 @@
 
     const tPassTot = team.passesOk + team.passesFail;
     const tShotTot = team.shotsOn + team.shotsOff;
-    const tDribTot = team.dribbleOk + team.dribbleFail;
     const totSubs = rows.reduce((a, r) => a + r.subsIn, 0);
     const totAst = rows.reduce((a, r) => a + r.assists, 0);
     const totFCom = rows.reduce((a, r) => a + r.foulsCommitted, 0);
@@ -1584,8 +1579,6 @@
         { v: team.shotsOff, s: XS.TOTAL_NUM },
         { v: tShotTot > 0 ? team.shotsOn / tShotTot : 0, s: XS.TOTAL_PCT },
         { v: team.dribbleOk, s: XS.TOTAL_NUM },
-        { v: team.dribbleFail, s: XS.TOTAL_NUM },
-        { v: tDribTot > 0 ? team.dribbleOk / tDribTot : 0, s: XS.TOTAL_PCT },
         { v: team.recoveries, s: XS.TOTAL_NUM },
         { v: totFCom, s: XS.TOTAL_NUM },
         { v: totFRec, s: XS.TOTAL_NUM },
@@ -1600,12 +1593,12 @@
       colWidths: [
         8.5, 18, 11.5, 10, 9.5, 8.5, 7.5,
         8, 8, 8.5, 8.5, 9, 8,
-        8.5, 8.5, 8.5, 8.5, 8.5, 8.5,
+        8.5, 8.5, 8.5, 9,
         8.5, 8.5, 8.5, 6.5, 6.5, 7.5, 7.5
       ],
       merges: [
-        'A1:Z1', 'A2:D2', 'E2:G2', 'H2:I2', 'J2:M2',
-        'N2:P2', 'Q2:S2', 'T2:V2', 'W2:Z2'
+        'A1:X1', 'A2:D2', 'E2:G2', 'H2:I2', 'J2:M2',
+        'N2:P2', 'R2:T2', 'U2:X2'
       ],
       freeze: { xSplit: 2, ySplit: 3, topLeftCell: 'C4' },
       showGridLines: false
@@ -1614,16 +1607,14 @@
 
   function downloadMatchExcel(match) {
     const data = buildMatchReport(match);
-    const { settings, team, excelGoalScorers, rows, timeline, durationMin, resultText } = data;
+    const { settings, team, possession, excelGoalScorers, rows, timeline, durationMin, resultText } = data;
     const isAwayXls = match.venue === 'away';
     const ourFoulsTot = team.foulsAgainstH1 + team.foulsAgainstH2;
     const oppFoulsTot = team.foulsForH1 + team.foulsForH2;
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
-    const dribTot = team.dribbleOk + team.dribbleFail;
     const passPct = pctNum(team.passesOk, passTot);
     const shotPct = pctNum(team.shotsOn, shotTot);
-    const dribPct = pctNum(team.dribbleOk, dribTot);
 
     const localName = isAwayXls ? (match.opponentName || 'Rival') : (settings.teamName || 'Nuestro Equipo');
     const awayName = isAwayXls ? (settings.teamName || 'Nuestro Equipo') : (match.opponentName || 'Rival');
@@ -1726,10 +1717,16 @@
       ['Pases acertados', team.passesOk, passTot > 0 ? `${passPct}% de acierto` : '—'],
       ['Pases fallados', team.passesFail, passTot > 0 ? `de ${passTot} pases` : '—'],
       ['Pérdidas de balón', team.turnovers, '—'],
+      ...(possession && possession.totalMs > 0
+        ? [[
+            'Posesión estimada (Nos. / Rival)',
+            `${possession.usPct}% - ${possession.oppPct}%`,
+            `${global.FutsalTimer.formatElapsedClock(possession.usMs)} vs ${global.FutsalTimer.formatElapsedClock(possession.oppMs)}`
+          ]]
+        : []),
       ['Tiros a puerta', team.shotsOn, shotTot > 0 ? `${shotPct}% a puerta` : '—'],
       ['Tiros fuera', team.shotsOff, shotTot > 0 ? `de ${shotTot} tiros` : '—'],
-      ['Regates con éxito', team.dribbleOk, dribTot > 0 ? `${dribPct}% de éxito` : '—'],
-      ['Regates fallados', team.dribbleFail, dribTot > 0 ? `de ${dribTot} regates` : '—'],
+      ['Regates con éxito', team.dribbleOk, '—'],
       ['Recuperaciones', team.recoveries, '—'],
       ['Paradas de portero', team.saves, '—'],
       ['Tarjetas (Amarillas / Rojas)', `${team.yellow} / ${team.red}`, '—']
@@ -1765,15 +1762,15 @@
     );
 
     // Hoja 3: Cronología
-    const tlMerges = ['A1:F1'];
+    const tlMerges = ['A1:E1'];
     const tlRows = [
-      { h: 34, cells: [{ v: `CRONOLOGÍA DEL PARTIDO  ·  ${match.title}  (${settings.teamName} vs ${match.opponentName})`, s: XS.BANNER }, ...Array(5).fill({ v: '', s: XS.BANNER })] },
-      { h: 28, cells: ['Minuto', 'Reloj', 'Evento', 'Protagonista', 'Asist. / Sale', 'Detalle'].map((h) => ({ v: h, s: XS.TH })) }
+      { h: 34, cells: [{ v: `CRONOLOGÍA DEL PARTIDO  ·  ${match.title}  (${settings.teamName} vs ${match.opponentName})`, s: XS.BANNER }, ...Array(4).fill({ v: '', s: XS.BANNER })] },
+      { h: 28, cells: ['Parte / Minuto', 'Evento', 'Protagonista', 'Asist. / Sale', 'Detalle'].map((h) => ({ v: h, s: XS.TH })) }
     ];
 
     if (timeline.length === 0) {
-      tlMerges.push('A3:F3');
-      tlRows.push({ h: 26, cells: [{ v: 'No hay eventos registrados en la cronología de este partido.', s: XS.CELL }, ...Array(5).fill({ v: '', s: XS.CELL })] });
+      tlMerges.push('A3:E3');
+      tlRows.push({ h: 26, cells: [{ v: 'No hay eventos registrados en la cronología de este partido.', s: XS.CELL }, ...Array(4).fill({ v: '', s: XS.CELL })] });
     } else {
       let currentHalf = 0;
       let rowStripe = 0;
@@ -1781,10 +1778,10 @@
         if (ev.halfNum !== currentHalf) {
           currentHalf = ev.halfNum;
           const rNum = tlRows.length + 1;
-          tlMerges.push(`A${rNum}:F${rNum}`);
+          tlMerges.push(`A${rNum}:E${rNum}`);
           tlRows.push({
             h: 24,
-            cells: [{ v: currentHalf === 2 ? '2.ª PARTE' : '1.ª PARTE', s: XS.HALF_SEP }, ...Array(5).fill({ v: '', s: XS.HALF_SEP })]
+            cells: [{ v: currentHalf === 2 ? '2.ª PARTE' : '1.ª PARTE', s: XS.HALF_SEP }, ...Array(4).fill({ v: '', s: XS.HALF_SEP })]
           });
           rowStripe = 0;
         }
@@ -1813,8 +1810,7 @@
         tlRows.push({
           h: 24,
           cells: [
-            { v: ev.clockSec, s: cCenter },
-            { v: ev.remaining, s: cCenter },
+            { v: ev.minute, s: cCenter },
             { v: stripHashFromNumber(ev.label), s: evtStyle },
             { v: ev.excelPlayer, s: cText },
             { v: ev.excelOther || '—', s: cText },
@@ -1825,7 +1821,7 @@
     }
 
     const sheet3 = buildWorksheetXml(tlRows, {
-      colWidths: [11, 11, 24, 22, 22, 26],
+      colWidths: [15, 24, 22, 22, 28],
       merges: tlMerges,
       freeze: { xSplit: 0, ySplit: 2, topLeftCell: 'A3' },
       showGridLines: false
@@ -2058,10 +2054,8 @@
 
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
-    const dribTot = team.dribbleOk + team.dribbleFail;
     const passPct = pctNum(team.passesOk, passTot);
     const shotPct = pctNum(team.shotsOn, shotTot);
-    const dribPct = pctNum(team.dribbleOk, dribTot);
     const goalDiff = team.goalsFor - team.goalsAgainst;
 
     pdf.newPage();
@@ -2104,6 +2098,10 @@
     let y = 74;
     const kpiGap = 8;
     const kpiW = (CW - kpiGap * 3) / 4;
+    const seasonPoss = team.possession && team.possession.totalMs > 0 ? team.possession : null;
+    const seasonUsPosPct = seasonPoss ? pctNum(seasonPoss.usMs, seasonPoss.totalMs) : 0;
+    const seasonOppPosPct = seasonPoss ? 100 - seasonUsPosPct : 0;
+
     const kpis = [
       {
         title: 'GOLES (FAVOR / CONTRA)',
@@ -2113,12 +2111,14 @@
       {
         title: 'PASES (% ACIERTO)',
         val: passTot > 0 ? `${passPct}%  (${team.passesOk}/${passTot})` : 'Sin registro',
-        sub: `Fallados: ${team.passesFail}  ·  Pérdidas: ${team.turnovers}`
+        sub: seasonPoss
+          ? `Fallados: ${team.passesFail} · Pérd: ${team.turnovers} · Pos. est: ${seasonUsPosPct}%-${seasonOppPosPct}%`
+          : `Fallados: ${team.passesFail}  ·  Pérdidas: ${team.turnovers}`
       },
       {
         title: 'TIROS Y REGATES',
         val: shotTot > 0 ? `${team.shotsOn}/${shotTot} Tiros (${shotPct}%)` : '0 tiros registrados',
-        sub: dribTot > 0 ? `Regates: ${team.dribbleOk}/${dribTot} (${dribPct}%)` : 'Sin regates registrados'
+        sub: team.dribbleOk > 0 ? `Regates con éxito: ${team.dribbleOk}` : 'Sin regates registrados'
       },
       {
         title: 'DEFENSA Y PORTERÍA',
@@ -2214,7 +2214,6 @@
       { key: 'sof', label: 'TF', w: 24, align: 'center' },
       { key: 'sp', label: '%T', w: 30, align: 'center' },
       { key: 'dok', label: 'R+', w: 24, align: 'center' },
-      { key: 'df', label: 'R-', w: 24, align: 'center' },
       { key: 'rec', label: 'Rec', w: 26, align: 'center' },
       { key: 'fc', label: 'FC', w: 24, align: 'center' },
       { key: 'fr', label: 'FR', w: 24, align: 'center' },
@@ -2295,7 +2294,6 @@
           sof: r.shotsOff,
           sp: pdfPct(r.shotsOn, r.shotsOn + r.shotsOff),
           dok: r.dribbleOk,
-          df: r.dribbleFail,
           rec: r.recoveries,
           fc: r.foulsCommitted,
           fr: r.foulsReceived,
@@ -2338,7 +2336,6 @@
         sof: team.shotsOff,
         sp: pdfPct(team.shotsOn, shotTot),
         dok: team.dribbleOk,
-        df: team.dribbleFail,
         rec: team.recoveries,
         fc: totFc,
         fr: totFr,
@@ -2382,7 +2379,7 @@
       CW - 16
     );
     pdf.text(
-      'Regate y defensa: R+/R- = Regates OK/Fall. · Rec = Recuperaciones · FC/FR = Faltas Com./Rec. · TA/TR = Amarillas/Rojas · Par/Enc = Paradas/Encajados',
+      'Regate y defensa: R+ = Regates con éxito · Rec = Recuperaciones · FC/FR = Faltas Com./Rec. · TA/TR = Amarillas/Rojas · Par/Enc = Paradas/Encajados',
       M + 8,
       y + 35,
       6.9,
@@ -2515,10 +2512,8 @@
     const record = computeSeasonRecord(matches);
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
-    const dribTot = team.dribbleOk + team.dribbleFail;
     const passPct = pctNum(team.passesOk, passTot);
     const shotPct = pctNum(team.shotsOn, shotTot);
-    const dribPct = pctNum(team.dribbleOk, dribTot);
     const goalDiff = team.goalsFor - team.goalsAgainst;
 
     // Hoja 1: Resumen Temporada (4 columnas simétricas centradas)
@@ -2560,16 +2555,25 @@
       ]
     });
 
+    const seasonPossXls = team.possession && team.possession.totalMs > 0 ? team.possession : null;
+    const seasonUsPosPctXls = seasonPossXls ? pctNum(seasonPossXls.usMs, seasonPossXls.totalMs) : 0;
+
     const seasonMetrics = [
       ['Goles 1.ª Parte (Favor / Contra)', `${team.goalsForH1} - ${team.goalsAgainstH1}`, '—'],
       ['Goles 2.ª Parte (Favor / Contra)', `${team.goalsForH2} - ${team.goalsAgainstH2}`, '—'],
       ['Pases acertados', team.passesOk, passTot > 0 ? `${passPct}% de acierto` : '—'],
       ['Pases fallados', team.passesFail, passTot > 0 ? `de ${passTot} pases` : '—'],
       ['Pérdidas de balón', team.turnovers, '—'],
+      ...(seasonPossXls
+        ? [[
+            'Posesión estimada (Nos. / Rival)',
+            `${seasonUsPosPctXls}% - ${100 - seasonUsPosPctXls}%`,
+            `${seasonPossXls.matches} ${seasonPossXls.matches === 1 ? 'partido' : 'partidos'} con pases`
+          ]]
+        : []),
       ['Tiros a puerta', team.shotsOn, shotTot > 0 ? `${shotPct}% a puerta` : '—'],
       ['Tiros fuera', team.shotsOff, shotTot > 0 ? `de ${shotTot} tiros` : '—'],
-      ['Regates con éxito', team.dribbleOk, dribTot > 0 ? `${dribPct}% de éxito` : '—'],
-      ['Regates fallados', team.dribbleFail, dribTot > 0 ? `de ${dribTot} regates` : '—'],
+      ['Regates con éxito', team.dribbleOk, '—'],
       ['Recuperaciones', team.recoveries, '—'],
       ['Paradas de portero', team.saves, '—'],
       ['Faltas cometidas (Nosotros)', team.foulsAgainstH1 + team.foulsAgainstH2, `1.ª: ${team.foulsAgainstH1} · 2.ª: ${team.foulsAgainstH2}`],

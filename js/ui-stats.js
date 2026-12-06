@@ -94,7 +94,6 @@
       goals: 0,
       assists: 0,
       dribbleOk: 0,
-      dribbleFail: 0,
       recoveries: 0,
       foulsCommitted: 0,
       foulsReceived: 0,
@@ -146,9 +145,18 @@
       shotsOn: 0,
       shotsOff: 0,
       dribbleOk: 0,
-      dribbleFail: 0,
       recoveries: 0,
-      saves: 0
+      saves: 0,
+      possession: {
+        usH1Ms: 0,
+        oppH1Ms: 0,
+        usH2Ms: 0,
+        oppH2Ms: 0,
+        usMs: 0,
+        oppMs: 0,
+        totalMs: 0,
+        matches: 0
+      }
     };
 
     matchesToProcess.forEach((match) => {
@@ -246,6 +254,20 @@
         if (row) row.turnovers += v;
       });
 
+      if (global.FutsalState && typeof global.FutsalState.getLivePossession === 'function') {
+        const poss = global.FutsalState.getLivePossession(match);
+        if (poss && poss.totalMs > 0) {
+          team.possession.usH1Ms += poss.usH1Ms;
+          team.possession.oppH1Ms += poss.oppH1Ms;
+          team.possession.usH2Ms += poss.usH2Ms;
+          team.possession.oppH2Ms += poss.oppH2Ms;
+          team.possession.usMs += poss.usMs;
+          team.possession.oppMs += poss.oppMs;
+          team.possession.totalMs += poss.totalMs;
+          team.possession.matches += 1;
+        }
+      }
+
       const simCourt = new Set(match.squad && match.squad.starters ? match.squad.starters : []);
       const simYellows = {};
       events.forEach((ev) => {
@@ -295,9 +317,6 @@
         } else if (ev.type === 'dribble_ok') {
           team.dribbleOk += 1;
           if (pr) pr.dribbleOk += 1;
-        } else if (ev.type === 'dribble_fail') {
-          team.dribbleFail += 1;
-          if (pr) pr.dribbleFail += 1;
         } else if (ev.type === 'recovery') {
           team.recoveries += 1;
           if (pr) pr.recoveries += 1;
@@ -368,7 +387,6 @@
     if (key === 'name') return String(r.player.name || '').toLowerCase();
     if (key === 'passPct') return r.passesOk + r.passesFail > 0 ? pctNum(r.passesOk, r.passesOk + r.passesFail) : -1;
     if (key === 'shotPct') return r.shotsOn + r.shotsOff > 0 ? pctNum(r.shotsOn, r.shotsOn + r.shotsOff) : -1;
-    if (key === 'dribblePct') return r.dribbleOk + r.dribbleFail > 0 ? pctNum(r.dribbleOk, r.dribbleOk + r.dribbleFail) : -1;
     if (key === 'cards') return r.yellow + r.red * 3;
     return Number(r[key] || 0);
   }
@@ -523,9 +541,7 @@
       shotsOn: { key: 'shotsOn', label: 'T. Puerta', title: 'Tiros a puerta', fmt: (r) => r.shotsOn },
       shotsOff: { key: 'shotsOff', label: 'T. Fuera', title: 'Tiros fuera', fmt: (r) => r.shotsOff },
       shotPct: { key: 'shotPct', label: '% Tiro', title: 'Porcentaje a puerta', fmt: (r) => pct(r.shotsOn, r.shotsOn + r.shotsOff) },
-      dribbleOk: { key: 'dribbleOk', label: 'Reg. OK', title: 'Regates con éxito', fmt: (r) => r.dribbleOk },
-      dribbleFail: { key: 'dribbleFail', label: 'Reg. Fall.', title: 'Regates fallados', fmt: (r) => r.dribbleFail },
-      dribblePct: { key: 'dribblePct', label: '% Reg.', title: 'Porcentaje de regate', fmt: (r) => pct(r.dribbleOk, r.dribbleOk + r.dribbleFail) },
+      dribbleOk: { key: 'dribbleOk', label: 'Regates', title: 'Regates con éxito', fmt: (r) => r.dribbleOk },
       recoveries: { key: 'recoveries', label: 'Recup.', title: 'Recuperaciones', fmt: (r) => r.recoveries },
       foulsCommitted: { key: 'foulsCommitted', label: 'F. Com.', title: 'Faltas cometidas', fmt: (r) => r.foulsCommitted },
       foulsReceived: { key: 'foulsReceived', label: 'F. Rec.', title: 'Faltas recibidas', fmt: (r) => r.foulsReceived },
@@ -536,14 +552,14 @@
 
     const map = {
       summary: ['matchesPlayed', 'totalMs', 'plusMinus', 'goals', 'assists', 'passPct', 'recoveries', 'cards'],
-      attack: ['goals', 'assists', 'shotsOn', 'shotsOff', 'shotPct', 'dribbleOk', 'dribbleFail', 'dribblePct'],
+      attack: ['goals', 'assists', 'shotsOn', 'shotsOff', 'shotPct', 'dribbleOk'],
       passing: ['passesOk', 'passesFail', 'passPct', 'turnovers', 'recoveries'],
       defense: ['recoveries', 'foulsCommitted', 'foulsReceived', 'cards', 'saves', 'goalsConceded'],
       all: [
         'matchesPlayed', 'subsIn', 'totalMs', 'plusMinus', 'goals', 'assists',
         'passesOk', 'passesFail', 'passPct', 'turnovers',
         'shotsOn', 'shotsOff', 'shotPct',
-        'dribbleOk', 'dribbleFail', 'dribblePct',
+        'dribbleOk',
         'recoveries', 'foulsCommitted', 'foulsReceived', 'cards', 'saves', 'goalsConceded'
       ]
     };
@@ -592,10 +608,8 @@
         : '';
 
     const shotTotal = team.shotsOn + team.shotsOff;
-    const dribTotal = team.dribbleOk + team.dribbleFail;
     const passP = pctNum(team.passesOk, team.passesOk + team.passesFail);
     const shotP = pctNum(team.shotsOn, shotTotal);
-    const dribP = pctNum(team.dribbleOk, dribTotal);
     const ourFouls = team.foulsAgainstH1 + team.foulsAgainstH2;
     const oppFouls = team.foulsForH1 + team.foulsForH2;
     const foulsTotal = ourFouls + oppFouls;
@@ -769,14 +783,14 @@
       return [base, isZero ? 'is-zero-cell' : ''].filter(Boolean).join(' ');
     };
 
-    const renderSplitBar = (leftVal, rightVal, leftPct, leftCls) => {
+    const renderSplitBar = (leftVal, rightVal, leftPct, leftCls, rightCls) => {
       if (leftVal + rightVal === 0) {
         return '<div class="stats-split-track"><span class="stats-split-empty"></span></div>';
       }
       const rightPct = Math.max(0, 100 - leftPct);
       return `<div class="stats-split-track">
         ${leftPct > 0 ? `<span class="stats-split-fill ${leftCls}" style="width:${leftPct}%;"></span>` : ''}
-        ${rightPct > 0 ? `<span class="stats-split-fill is-opp" style="width:${rightPct}%;"></span>` : ''}
+        ${rightPct > 0 ? `<span class="stats-split-fill ${rightCls || 'is-opp'}" style="width:${rightPct}%;"></span>` : ''}
       </div>`;
     };
 
@@ -884,11 +898,16 @@
 
           <div class="stats-kpi-card">
             <div class="stats-kpi-top">
-              <span class="stats-kpi-label">Éxito en regate</span>
-              <strong class="stats-kpi-big ${dribTotal > 0 ? 'is-violet' : 'is-muted'}">${dribTotal > 0 ? `${dribP}%` : '—'}</strong>
+              <span class="stats-kpi-label">Regates con éxito</span>
+              <strong class="stats-kpi-big ${team.dribbleOk > 0 ? 'is-violet' : 'is-muted'}">${team.dribbleOk}</strong>
             </div>
-            <div class="stats-progress-track"><span class="stats-progress-fill is-violet" style="width:${dribTotal > 0 ? dribP : 0}%;"></span></div>
-            <div class="stats-kpi-foot">${dribTotal > 0 ? `${team.dribbleOk} con éxito · ${team.dribbleFail} fallados` : 'Sin regates registrados'}</div>
+            <div class="stats-kpi-foot">${
+              team.dribbleOk > 0
+                ? scopeMode === 'season' && team.matches > 0
+                  ? `Media: ${(team.dribbleOk / team.matches).toFixed(1).replace('.', ',')} por partido`
+                  : `${team.dribbleOk === 1 ? '1 regate completado' : `${team.dribbleOk} regates completados`}`
+                : 'Sin regates registrados'
+            }</div>
           </div>
 
           <div class="stats-kpi-card">
@@ -917,6 +936,38 @@
             ${renderSplitBar(team.saves, team.goalsAgainst, gkPct, 'is-teal')}
             <div class="stats-kpi-foot">Encajados: <strong>${team.goalsAgainst}</strong>${gkTotal > 0 ? ` · Eficacia portería: <strong>${gkPct}%</strong>` : ` · Recuperaciones: <strong>${team.recoveries}</strong>`}</div>
           </div>
+
+          ${
+            team.possession && team.possession.totalMs > 0
+              ? (() => {
+                  const pos = team.possession;
+                  const usPosPct = pctNum(pos.usMs, pos.totalMs);
+                  const oppPosPct = 100 - usPosPct;
+                  const h1Tot = pos.usH1Ms + pos.oppH1Ms;
+                  const h2Tot = pos.usH2Ms + pos.oppH2Ms;
+                  const h1Txt = h1Tot > 0 ? `${pctNum(pos.usH1Ms, h1Tot)}%-${100 - pctNum(pos.usH1Ms, h1Tot)}%` : '—';
+                  const h2Txt = h2Tot > 0 ? `${pctNum(pos.usH2Ms, h2Tot)}%-${100 - pctNum(pos.usH2Ms, h2Tot)}%` : '—';
+                  const usTimeTxt = global.FutsalTimer.formatElapsedClock(pos.usMs);
+                  const oppTimeTxt = global.FutsalTimer.formatElapsedClock(pos.oppMs);
+                  return `
+                    <div class="stats-kpi-card stats-kpi-card-wide">
+                      <div class="stats-kpi-top">
+                        <span class="stats-kpi-label stats-kpi-label-inline">Posesión estimada (Nos. vs Rival)${
+                          scopeMode === 'season'
+                            ? `<span class="stats-kpi-chip">${pos.matches} ${pos.matches === 1 ? 'Partido' : 'Partidos'}</span>`
+                            : ''
+                        }</span>
+                        <strong class="stats-kpi-big"><span class="is-pos-us">${usPosPct}%</span> <small class="kpi-vs-sep">vs</small> <span class="is-pos-opp">${oppPosPct}%</span></strong>
+                      </div>
+                      ${renderSplitBar(pos.usMs, pos.oppMs, usPosPct, 'is-green', 'is-opp-red')}
+                      <div class="stats-kpi-foot">
+                        ${escapeHtml(settings.teamName || 'Nosotros')}: <strong>${usTimeTxt}</strong> · Rival: <strong>${oppTimeTxt}</strong> · 1.ª P: ${h1Txt} · 2.ª P: ${h2Txt}
+                      </div>
+                    </div>
+                  `;
+                })()
+              : ''
+          }
         </div>
 
         <!-- Líderes destacados -->

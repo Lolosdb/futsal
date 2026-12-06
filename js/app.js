@@ -403,6 +403,21 @@
 
   function renderCurrentView(reason) {
     const activeView = global.FutsalState.state.activeView;
+    const isFastLiveReason =
+      reason === 'clock' ||
+      reason === 'live' ||
+      reason === 'possession' ||
+      reason === 'pin_select' ||
+      reason === 'event_light' ||
+      reason === 'halftime_timer';
+    if (activeView === 'live' && isFastLiveReason) {
+      const livePanel = document.getElementById('view-live');
+      if (livePanel && livePanel.classList.contains('active')) {
+        global.FutsalUILive.renderLiveView(reason);
+        return;
+      }
+    }
+
     const navHighlightView =
       activeView === 'timeline' &&
       global.FutsalUITimeline &&

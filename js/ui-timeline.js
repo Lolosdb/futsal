@@ -20,7 +20,6 @@
     shot_on: '🎯 Tiro a puerta',
     shot_off: '↗️ Tiro fuera',
     dribble_ok: '⚡ Regate con éxito',
-    dribble_fail: '✖️ Regate fallado',
     recovery: '🛡️ Recuperación',
     save: '🧤 Parada',
     card_yellow: '🟨 Tarjeta amarilla',
@@ -32,6 +31,17 @@
     foul_against: '⚠️ Falta en contra (+1 nuestro)',
     timeout: '⏱️ Tiempo muerto'
   };
+
+  // Fallback de solo lectura para eventos legados guardados en IndexedDB
+  const LEGACY_EVENT_LABELS = {
+    dribble_fail: 'Regate fallado (hist.)'
+  };
+
+  function getEventDisplayLabel(ev) {
+    return stripHashFromNumber(
+      EVENT_LABELS[ev.type] || LEGACY_EVENT_LABELS[ev.type] || ev.label || ev.type
+    );
+  }
 
   function stripHashFromNumber(str) {
     return String(str || '').replace(/#(?=\d)/g, '');
@@ -153,7 +163,6 @@
               <thead>
                 <tr>
                   <th>Parte / Minuto</th>
-                  <th>Reloj restante</th>
                   <th>Evento</th>
                   <th>Detalle</th>
                   <th>Acciones</th>
@@ -162,14 +171,13 @@
               <tbody>
                 ${
                   events.length === 0
-                    ? '<tr><td colspan="5" class="empty-state-msg">No hay eventos en el acta todavía.</td></tr>'
+                    ? '<tr><td colspan="4" class="empty-state-msg">No hay eventos en el acta todavía.</td></tr>'
                     : events
                         .map(
                           (ev) => `
                       <tr>
                         <td class="tabular-num col-minute"><strong>${global.FutsalTimer.formatMatchMinute(ev.half, ev.elapsedSec)}</strong></td>
-                        <td class="tabular-num col-clock">${global.FutsalTimer.formatClock(ev.remainingMs)}</td>
-                        <td class="col-event"><strong>${escapeHtml(stripHashFromNumber(EVENT_LABELS[ev.type] || ev.label || ev.type))}</strong></td>
+                        <td class="col-event"><strong>${escapeHtml(getEventDisplayLabel(ev))}</strong></td>
                         <td class="col-detail">${describeEvent(ev)}</td>
                         <td class="col-actions">
                           <div class="table-actions">
@@ -199,12 +207,11 @@
     const csvBtn = container.querySelector('#btn-export-timeline-csv');
     if (csvBtn) {
       csvBtn.addEventListener('click', () => {
-        const headers = ['Parte', 'Minuto corrido', 'Reloj restante', 'Evento', 'Jugador', 'Asistente / Entra', 'Sale', 'Nota'];
+        const headers = ['Parte', 'Minuto', 'Evento', 'Jugador', 'Asistente / Entra', 'Sale', 'Nota'];
         const rows = events.map((ev) => [
           ev.half === 2 ? '2.ª Parte' : '1.ª Parte',
           global.FutsalTimer.formatMatchMinute(ev.half, ev.elapsedSec),
-          global.FutsalTimer.formatClock(ev.remainingMs),
-          stripHashFromNumber(EVENT_LABELS[ev.type] || ev.label || ev.type),
+          getEventDisplayLabel(ev),
           formatPlayerTag(ev.playerId),
           ev.type === 'sub' ? formatPlayerTag(ev.playerInId) : formatPlayerTag(ev.assistPlayerId),
           ev.type === 'sub' ? formatPlayerTag(ev.playerOutId) : '',
@@ -266,7 +273,7 @@
     const editableTypes = Object.keys(EVENT_LABELS).filter((t) => t !== 'sub');
 
     openModal(`
-      <h3 class="modal-title">Corregir evento: ${EVENT_LABELS[ev.type] || ev.type}</h3>
+      <h3 class="modal-title">Corregir evento: ${escapeHtml(getEventDisplayLabel(ev))}</h3>
       <form id="edit-event-form" class="form-stack">
         <div class="form-grid">
           <div class="field">

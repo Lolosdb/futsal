@@ -315,7 +315,6 @@
       goals: 0,
       assists: 0,
       dribbleOk: 0,
-      dribbleFail: 0,
       recoveries: 0,
       foulsCommitted: 0,
       foulsReceived: 0,
@@ -444,8 +443,8 @@
               </div>
               <div class="player-kpi">
                 <span class="player-kpi-label">Regates</span>
-                <strong class="player-kpi-val">${pct(s.dribbleOk, s.dribbleOk + s.dribbleFail)}</strong>
-                <small class="player-kpi-sub">${s.dribbleOk} OK · ${s.dribbleFail} fall.</small>
+                <strong class="player-kpi-val">${s.dribbleOk}</strong>
+                <small class="player-kpi-sub">Con éxito</small>
               </div>
               <div class="player-kpi">
                 <span class="player-kpi-label">Recuperaciones</span>
