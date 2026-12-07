@@ -2623,7 +2623,7 @@
   }
 
   // =========================================================================
-  // 2. GENERADOR DE EXCEL (.xlsx OpenXML nativo con 3 hojas, 100% offline)
+  // 2. GENERADOR DE EXCEL (.xlsx OpenXML nativo con 4 hojas, 100% offline)
   // =========================================================================
   const CRC_TABLE = (() => {
     const t = new Uint32Array(256);
@@ -2758,7 +2758,15 @@
     '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF334155"/></font>',
     '<font><b/><sz val="12"/><name val="Calibri"/><color rgb="FF166534"/></font>',
     '<font><b/><sz val="12"/><name val="Calibri"/><color rgb="FF991B1B"/></font>',
-    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF0F766E"/></font>'
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FF0F766E"/></font>',
+    '<font><b/><sz val="14"/><name val="Calibri"/><color rgb="FFCFA84F"/></font>',
+    '<font><b/><sz val="10"/><name val="Calibri"/><color rgb="FFCFA84F"/></font>',
+    '<font><sz val="9"/><name val="Calibri"/><color rgb="FF475569"/></font>',
+    '<font><sz val="10"/><name val="Calibri"/><color rgb="FF94A3B8"/></font>',
+    '<font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF0F172A"/></font>',
+    '<font><b/><sz val="9"/><name val="Calibri"/><color rgb="FF0F172A"/></font>',
+    '<font><sz val="9"/><name val="Calibri"/><color rgb="FFCBD5E1"/></font>',
+    '<font><sz val="9"/><name val="Calibri"/><color rgb="FF334155"/></font>'
   ];
 
   const EXCEL_FILLS = [
@@ -2783,7 +2791,12 @@
     '<fill><patternFill patternType="solid"><fgColor rgb="FFB45309"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFDBEAFE"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFCCFBF1"/></patternFill></fill>',
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>'
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFEF0C3"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFBBF7D0"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FF86EFAC"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFECACA"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFCA5A5"/></patternFill></fill>'
   ];
 
   const EXCEL_BORDERS = [
@@ -2791,65 +2804,95 @@
     '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border>',
     '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="medium"><color rgb="FF0F172A"/></bottom></border>',
     '<border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="medium"><color rgb="FF94A3B8"/></top><bottom style="medium"><color rgb="FF0F172A"/></bottom></border>',
-    '<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom></border>'
+    '<border><left style="thin"><color rgb="FF94A3B8"/></left><right style="thin"><color rgb="FF94A3B8"/></right><top style="thin"><color rgb="FF94A3B8"/></top><bottom style="thin"><color rgb="FF94A3B8"/></bottom></border>',
+    '<border><left style="thin"><color rgb="FF1E293B"/></left><right style="thin"><color rgb="FF1E293B"/></right><top style="thin"><color rgb="FF1E293B"/></top><bottom style="medium"><color rgb="FFA88536"/></bottom></border>'
   ];
 
   const EXCEL_STYLE_SPECS = [
-    ['CELL', 0, 0, 0, 1, true],
-    ['BANNER', 0, 1, 2, 0, true],
-    ['SUBBANNER', 0, 4, 4, 1, true],
-    ['TH', 0, 2, 2, 2, true],
-    ['SECTION_HDR', 0, 2, 3, 2, true],
-    ['LABEL_SLATE', 0, 3, 10, 1, true],
-    ['CELL_NUM', 0, 0, 0, 1, false],
-    ['ZEBRA_TEXT', 0, 0, 5, 1, true],
-    ['ZEBRA_NUM', 0, 0, 5, 1, false],
-    ['DETAIL', 0, 8, 0, 1, true],
-    ['ZEBRA_DETAIL', 0, 8, 5, 1, true],
-    ['TOTAL_TEXT', 0, 3, 4, 3, true],
-    ['TOTAL_NUM', 0, 3, 4, 3, false],
-    ['EVT_GREEN', 0, 5, 7, 1, true],
-    ['EVT_RED', 0, 6, 8, 1, true],
-    ['EVT_AMBER', 0, 7, 9, 1, true],
-    ['EVT_BLUE', 0, 12, 19, 1, true],
-    ['EVT_MINT', 0, 16, 20, 1, true],
-    ['EVT_SLATE', 0, 13, 10, 1, true],
-    ['PM_POS', 164, 5, 0, 1, false],
-    ['PM_NEG', 164, 6, 0, 1, false],
-    ['PM_ZERO', 164, 0, 0, 1, false],
-    ['ZEBRA_PM_POS', 164, 5, 5, 1, false],
-    ['ZEBRA_PM_NEG', 164, 6, 5, 1, false],
-    ['ZEBRA_PM_ZERO', 164, 0, 5, 1, false],
-    ['PCT', 9, 0, 0, 1, false],
-    ['ZEBRA_PCT', 9, 0, 5, 1, false],
-    ['TOTAL_PCT', 9, 3, 4, 3, false],
-    ['TOTAL_PM', 164, 3, 4, 3, false],
-    ['HALF_SEP', 0, 3, 6, 2, true],
-    ['EMPH_VAL', 0, 3, 10, 2, true],
-    ['EMPH_LABEL', 0, 3, 10, 2, true],
-    ['SPACER', 0, 0, 0, 0, false],
-    ['GRP_JUGADOR', 0, 2, 3, 2, true],
-    ['GRP_PARTICIPACION', 0, 2, 12, 2, true],
-    ['GRP_GOL', 0, 2, 13, 2, true],
-    ['GRP_CONTROL', 0, 2, 14, 2, true],
-    ['GRP_TIRO', 0, 2, 15, 2, true],
-    ['GRP_REGATE', 0, 2, 16, 2, true],
-    ['GRP_DEFENSA', 0, 2, 17, 2, true],
-    ['GRP_DISCIPLINA', 0, 2, 18, 2, true],
-    ['SCORE_NUM', 0, 9, 2, 4, false],
-    ['TEAM_NAME', 0, 10, 10, 4, true],
-    ['SIDE_HDR', 0, 11, 10, 4, true],
-    ['KPI_HDR', 0, 4, 11, 4, true],
-    ['KPI_VAL', 0, 10, 21, 4, true],
-    ['KPI_VAL_POS', 0, 14, 7, 4, true],
-    ['KPI_VAL_NEG', 0, 15, 8, 4, true],
-    ['SCORERS_BOX', 0, 0, 5, 1, true],
-    ['PLAYER_BOLD', 0, 3, 0, 1, true],
-    ['ZEBRA_PLAYER_BOLD', 0, 3, 5, 1, true]
+    ['CELL', 0, 0, 0, 1, true, 'center'],
+    ['CELL_LEFT', 0, 0, 0, 1, true, 'left'],
+    ['BANNER', 0, 1, 2, 0, true, 'center'],
+    ['SEASON_BANNER', 0, 17, 2, 5, true, 'center'],
+    ['SUBBANNER', 0, 4, 4, 1, true, 'center'],
+    ['SEASON_SUBBANNER', 0, 23, 3, 5, true, 'center'],
+    ['TH', 0, 2, 2, 2, true, 'center'],
+    ['SECTION_HDR', 0, 2, 3, 2, true, 'center'],
+    ['SECTION_HDR_LEFT', 0, 2, 3, 2, true, 'left'],
+    ['SEASON_SECTION_HDR', 0, 18, 2, 5, true, 'center'],
+    ['SEASON_SECTION_HDR_LEFT', 0, 18, 2, 5, true, 'left'],
+    ['LABEL_SLATE', 0, 3, 10, 1, true, 'center'],
+    ['CELL_NUM', 0, 0, 0, 1, false, 'center'],
+    ['ZEBRA_TEXT', 0, 0, 5, 1, true, 'center'],
+    ['ZEBRA_LEFT', 0, 0, 5, 1, true, 'left'],
+    ['ZEBRA_NUM', 0, 0, 5, 1, false, 'center'],
+    ['DETAIL', 0, 8, 0, 1, true, 'left'],
+    ['ZEBRA_DETAIL', 0, 8, 5, 1, true, 'left'],
+    ['TOTAL_TEXT', 0, 3, 4, 3, true, 'center'],
+    ['TOTAL_LEFT', 0, 3, 4, 3, true, 'left'],
+    ['TOTAL_NUM', 0, 3, 4, 3, false, 'center'],
+    ['EVT_GREEN', 0, 5, 7, 1, true, 'center'],
+    ['EVT_RED', 0, 6, 8, 1, true, 'center'],
+    ['EVT_AMBER', 0, 7, 9, 1, true, 'center'],
+    ['EVT_BLUE', 0, 12, 19, 1, true, 'center'],
+    ['EVT_MINT', 0, 16, 20, 1, true, 'center'],
+    ['EVT_SLATE', 0, 13, 10, 1, true, 'center'],
+    ['PM_POS', 164, 5, 0, 1, false, 'center'],
+    ['PM_NEG', 164, 6, 0, 1, false, 'center'],
+    ['PM_ZERO', 164, 0, 0, 1, false, 'center'],
+    ['ZEBRA_PM_POS', 164, 5, 5, 1, false, 'center'],
+    ['ZEBRA_PM_NEG', 164, 6, 5, 1, false, 'center'],
+    ['ZEBRA_PM_ZERO', 164, 0, 5, 1, false, 'center'],
+    ['PCT', 9, 0, 0, 1, false, 'center'],
+    ['ZEBRA_PCT', 9, 0, 5, 1, false, 'center'],
+    ['TOTAL_PCT', 9, 3, 4, 3, false, 'center'],
+    ['TOTAL_PM', 164, 3, 4, 3, false, 'center'],
+    ['HALF_SEP', 0, 3, 6, 2, true, 'center'],
+    ['EMPH_VAL', 0, 3, 10, 2, true, 'center'],
+    ['EMPH_LABEL', 0, 3, 10, 2, true, 'left'],
+    ['SPACER', 0, 0, 0, 0, false, 'center'],
+    ['GRP_JUGADOR', 0, 2, 3, 2, true, 'center'],
+    ['GRP_PARTICIPACION', 0, 2, 12, 2, true, 'center'],
+    ['GRP_GOL', 0, 2, 13, 2, true, 'center'],
+    ['GRP_CONTROL', 0, 2, 14, 2, true, 'center'],
+    ['GRP_TIRO', 0, 2, 15, 2, true, 'center'],
+    ['GRP_REGATE', 0, 2, 16, 2, true, 'center'],
+    ['GRP_DEFENSA', 0, 2, 17, 2, true, 'center'],
+    ['GRP_DISCIPLINA', 0, 2, 18, 2, true, 'center'],
+    ['SCORE_NUM', 0, 9, 2, 4, false, 'center'],
+    ['TEAM_NAME', 0, 10, 10, 4, true, 'center'],
+    ['SIDE_HDR', 0, 11, 10, 4, true, 'center'],
+    ['KPI_HDR', 0, 4, 11, 4, true, 'center'],
+    ['KPI_VAL', 0, 10, 21, 4, true, 'center'],
+    ['KPI_VAL_SM', 0, 21, 21, 4, true, 'center'],
+    ['KPI_VAL_POS', 0, 14, 7, 4, true, 'center'],
+    ['KPI_VAL_NEG', 0, 15, 8, 4, true, 'center'],
+    ['KPI_SUB', 0, 24, 5, 4, true, 'center'],
+    ['SCORERS_BOX', 0, 0, 5, 1, true, 'left'],
+    ['PLAYER_BOLD', 0, 3, 0, 1, true, 'left'],
+    ['ZEBRA_PLAYER_BOLD', 0, 3, 5, 1, true, 'left'],
+    ['MUTED_TEXT', 0, 20, 0, 1, true, 'left'],
+    ['MUTED_NUM', 0, 20, 0, 1, false, 'center'],
+    ['ZEBRA_MUTED_TEXT', 0, 20, 5, 1, true, 'left'],
+    ['ZEBRA_MUTED_NUM', 0, 20, 5, 1, false, 'center'],
+    ['GOLD_NUM', 0, 7, 22, 1, false, 'center'],
+    ['GOLD_CENTER', 0, 7, 22, 1, true, 'center'],
+    ['GOLD_PM', 164, 7, 22, 1, false, 'center'],
+    ['HEAT_GREEN_PCT', 9, 5, 7, 1, false, 'center'],
+    ['HEAT_AMBER_PCT', 9, 7, 9, 1, false, 'center'],
+    ['HEAT_RED_PCT', 9, 6, 8, 1, false, 'center'],
+    ['BUCK_G1', 0, 5, 7, 1, false, 'center'],
+    ['BUCK_G2', 0, 5, 23, 1, false, 'center'],
+    ['BUCK_G3', 0, 5, 24, 1, false, 'center'],
+    ['BUCK_R1', 0, 6, 8, 1, false, 'center'],
+    ['BUCK_R2', 0, 6, 25, 1, false, 'center'],
+    ['BUCK_R3', 0, 6, 26, 1, false, 'center'],
+    ['NOTE_BOX', 0, 19, 5, 1, true, 'left'],
+    ['GLOSSARY_HDR', 0, 22, 10, 1, true, 'left'],
+    ['GLOSSARY_BODY', 0, 19, 5, 1, true, 'left']
   ];
 
   const XS = {};
-  const EXCEL_XFS = EXCEL_STYLE_SPECS.map(([key, numFmtId, fontId, fillId, borderId, wrap], idx) => {
+  const EXCEL_XFS = EXCEL_STYLE_SPECS.map(([key, numFmtId, fontId, fillId, borderId, wrap, align], idx) => {
     XS[key] = idx;
     const attrs = [`numFmtId="${numFmtId}"`, `fontId="${fontId}"`, `fillId="${fillId}"`, `borderId="${borderId}"`, 'xfId="0"'];
     if (numFmtId > 0) attrs.push('applyNumberFormat="1"');
@@ -2857,8 +2900,9 @@
     if (fillId > 0) attrs.push('applyFill="1"');
     if (borderId > 0) attrs.push('applyBorder="1"');
     attrs.push('applyAlignment="1"');
+    const hAlign = align || 'center';
     const wrapAttr = wrap ? ' wrapText="1"' : '';
-    return `<xf ${attrs.join(' ')}><alignment horizontal="center" vertical="center"${wrapAttr}/></xf>`;
+    return `<xf ${attrs.join(' ')}><alignment horizontal="${hAlign}" vertical="center"${wrapAttr}/></xf>`;
   });
 
   function buildExcelStylesXml() {
@@ -2992,138 +3036,686 @@
     return buildZipStore(zipEntries);
   }
 
-  function buildExcelPlayerSheet(titleBanner, rows, team, options) {
-    const isSeason = Boolean(options && options.isSeason);
-    const col4Label = isSeason ? 'PJ' : 'Rol';
-    const col5Label = isSeason ? 'Camb.' : 'Min.';
-    const col6Label = isSeason ? 'Min.' : 'Camb.';
-    const groupRow = [
-      { v: 'JUGADOR', s: XS.GRP_JUGADOR }, { v: '', s: XS.GRP_JUGADOR }, { v: '', s: XS.GRP_JUGADOR }, { v: '', s: XS.GRP_JUGADOR },
-      { v: 'PARTICIPACIÓN', s: XS.GRP_PARTICIPACION }, { v: '', s: XS.GRP_PARTICIPACION }, { v: '', s: XS.GRP_PARTICIPACION },
-      { v: 'GOL', s: XS.GRP_GOL }, { v: '', s: XS.GRP_GOL },
-      { v: 'CONTROL Y PASE', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL }, { v: '', s: XS.GRP_CONTROL },
-      { v: 'TIRO', s: XS.GRP_TIRO }, { v: '', s: XS.GRP_TIRO }, { v: '', s: XS.GRP_TIRO },
-      { v: 'REGATE', s: XS.GRP_REGATE },
-      { v: 'DEFENSA', s: XS.GRP_DEFENSA }, { v: '', s: XS.GRP_DEFENSA }, { v: '', s: XS.GRP_DEFENSA },
-      { v: 'DISCIPLINA Y PORTERÍA', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }, { v: '', s: XS.GRP_DISCIPLINA }
-    ];
-    const headers = [
-      'Dorsal', 'Jugador', 'Posición', col4Label, col5Label, col6Label, '+/-',
-      'Goles', 'Asist.', 'P. OK', 'P. Fall.', '% Pase', 'Pérd.',
-      'T. Pta.', 'T. Fue.', '% Tiro', 'Reg. OK',
-      'Recup.', 'F. Com.', 'F. Rec.', 'TA', 'TR', 'Par.', 'Enc.'
-    ].map((h) => ({ v: h, s: XS.TH }));
+  function pushExcelMerge(merges, c1, r1, c2, r2) {
+    if (c2 < c1 || r2 < r1 || (c1 === c2 && r1 === r2)) return;
+    merges.push(`${colLetters(c1)}${r1}:${colLetters(c2)}${r2}`);
+  }
 
-    const sheetRows = [
-      { h: 34, cells: [Object.assign({ v: titleBanner, s: XS.BANNER }), ...Array(23).fill({ v: '', s: XS.BANNER })] },
-      { h: 24, cells: groupRow },
-      { h: 32, cells: headers }
+  function makeExcelMergedRow(colCount, rowHeight, val, style, merges, rowNum) {
+    if (colCount > 1) pushExcelMerge(merges, 0, rowNum, colCount - 1, rowNum);
+    return {
+      h: rowHeight,
+      cells: [{ v: val, s: style }, ...Array(Math.max(0, colCount - 1)).fill({ v: '', s: style })]
+    };
+  }
+
+  function buildExcelPlayerSheet(titleBanner, rows, team, options) {
+    const opts = options || {};
+    const isSeason = Boolean(opts.isSeason);
+    const colSums = {
+      goals: rows.reduce((a, r) => a + r.goals, 0),
+      assists: rows.reduce((a, r) => a + r.assists, 0),
+      passesOk: rows.reduce((a, r) => a + r.passesOk, 0),
+      passesFail: rows.reduce((a, r) => a + r.passesFail, 0),
+      turnovers: rows.reduce((a, r) => a + r.turnovers, 0),
+      shotsOn: rows.reduce((a, r) => a + r.shotsOn, 0),
+      shotsOff: rows.reduce((a, r) => a + r.shotsOff, 0),
+      dribbleOk: rows.reduce((a, r) => a + r.dribbleOk, 0),
+      recoveries: rows.reduce((a, r) => a + r.recoveries, 0),
+      foulsCommitted: rows.reduce((a, r) => a + r.foulsCommitted, 0),
+      foulsReceived: rows.reduce((a, r) => a + r.foulsReceived, 0),
+      yellow: rows.reduce((a, r) => a + r.yellow, 0),
+      red: rows.reduce((a, r) => a + r.red, 0),
+      saves: rows.reduce((a, r) => a + r.saves, 0),
+      goalsConceded: rows.reduce((a, r) => a + r.goalsConceded, 0)
+    };
+    const rowsPassTot = colSums.passesOk + colSums.passesFail;
+    const rowsShotTot = colSums.shotsOn + colSums.shotsOff;
+
+    const allCols = [
+      { key: 'num', label: 'Dorsal', width: 8, always: true, groupKey: 'JUG', groupLabel: 'JUGADOR', groupStyle: XS.GRP_JUGADOR, desc: 'Dorsal' },
+      { key: 'name', label: 'Jugador', width: 20, always: true, groupKey: 'JUG', groupLabel: 'JUGADOR', groupStyle: XS.GRP_JUGADOR, desc: '' },
+      { key: 'pos', label: 'Posición', width: 12, always: true, groupKey: 'JUG', groupLabel: 'JUGADOR', groupStyle: XS.GRP_JUGADOR, desc: '' },
+      isSeason
+        ? { key: 'pj', label: 'PJ', width: 7.5, always: true, groupKey: 'JUG', groupLabel: 'JUGADOR', groupStyle: XS.GRP_JUGADOR, desc: 'PJ Partidos' }
+        : { key: 'role', label: 'Rol', width: 10, always: true, groupKey: 'JUG', groupLabel: 'JUGADOR', groupStyle: XS.GRP_JUGADOR, desc: '' },
+      isSeason
+        ? { key: 'subs', label: 'Camb.', width: 8, always: true, groupKey: 'PART', groupLabel: 'PARTICIPACIÓN', groupStyle: XS.GRP_PARTICIPACION, desc: 'Camb. Entradas' }
+        : { key: 'min', label: 'Min.', width: 9, always: true, groupKey: 'PART', groupLabel: 'PARTICIPACIÓN', groupStyle: XS.GRP_PARTICIPACION, desc: 'Min. Minutos' },
+      isSeason
+        ? { key: 'min', label: 'Min.', width: 9, always: true, groupKey: 'PART', groupLabel: 'PARTICIPACIÓN', groupStyle: XS.GRP_PARTICIPACION, desc: 'Min. Minutos' }
+        : { key: 'subs', label: 'Camb.', width: 8, always: true, groupKey: 'PART', groupLabel: 'PARTICIPACIÓN', groupStyle: XS.GRP_PARTICIPACION, desc: 'Camb. Entradas' },
+      { key: 'pm', label: '+/-', width: 7.5, always: true, groupKey: 'PART', groupLabel: 'PARTICIPACIÓN', groupStyle: XS.GRP_PARTICIPACION, desc: '' },
+      { key: 'g', label: 'Goles', width: 8, sumKey: 'goals', groupKey: 'GOL', groupLabel: 'GOL', groupStyle: XS.GRP_GOL, desc: 'Goles' },
+      { key: 'a', label: 'Asist.', width: 8, sumKey: 'assists', groupKey: 'GOL', groupLabel: 'GOL', groupStyle: XS.GRP_GOL, desc: 'Asist. Asistencias' },
+      { key: 'pok', label: 'P. OK', width: 8.5, showGroup: 'pass', groupKey: 'CTRL', groupLabel: 'CONTROL Y PASE', groupStyle: XS.GRP_CONTROL, desc: 'P. OK Pases OK' },
+      { key: 'pf', label: 'P. Fall.', width: 8.5, showGroup: 'pass', groupKey: 'CTRL', groupLabel: 'CONTROL Y PASE', groupStyle: XS.GRP_CONTROL, desc: 'P. Fall. Pases fall.' },
+      { key: 'pp', label: '% Pase', width: 9.5, showGroup: 'pass', groupKey: 'CTRL', groupLabel: 'CONTROL Y PASE', groupStyle: XS.GRP_CONTROL, desc: '% Pase' },
+      { key: 'per', label: 'Pérd.', width: 8, sumKey: 'turnovers', groupKey: 'CTRL', groupLabel: 'CONTROL Y PASE', groupStyle: XS.GRP_CONTROL, desc: 'Pérd. Pérdidas' },
+      { key: 'son', label: 'T. Pta.', width: 8.5, showGroup: 'shot', groupKey: 'TIRO', groupLabel: 'TIRO', groupStyle: XS.GRP_TIRO, desc: 'T. Pta. Tiro puerta' },
+      { key: 'sof', label: 'T. Fue.', width: 8.5, showGroup: 'shot', groupKey: 'TIRO', groupLabel: 'TIRO', groupStyle: XS.GRP_TIRO, desc: 'T. Fue. Tiro fuera' },
+      { key: 'sp', label: '% Tiro', width: 9.5, showGroup: 'shot', groupKey: 'TIRO', groupLabel: 'TIRO', groupStyle: XS.GRP_TIRO, desc: '% Tiro' },
+      { key: 'dok', label: 'Reg. OK', width: 9, sumKey: 'dribbleOk', groupKey: 'REG', groupLabel: 'REGATE', groupStyle: XS.GRP_REGATE, desc: 'Reg. OK Regates' },
+      { key: 'rec', label: 'Recup.', width: 8.5, sumKey: 'recoveries', groupKey: 'DEF', groupLabel: 'DEFENSA', groupStyle: XS.GRP_DEFENSA, desc: 'Recup. Recuperaciones' },
+      { key: 'fc', label: 'F. Com.', width: 8.5, sumKey: 'foulsCommitted', groupKey: 'DEF', groupLabel: 'DEFENSA', groupStyle: XS.GRP_DEFENSA, desc: 'F. Com. Faltas com.' },
+      { key: 'fr', label: 'F. Rec.', width: 8.5, sumKey: 'foulsReceived', groupKey: 'DEF', groupLabel: 'DEFENSA', groupStyle: XS.GRP_DEFENSA, desc: 'F. Rec. Faltas rec.' },
+      { key: 'ta', label: 'TA', width: 6.5, sumKey: 'yellow', groupKey: 'DISC', groupLabel: 'DISCIPLINA Y PORTERÍA', groupStyle: XS.GRP_DISCIPLINA, desc: 'TA Amarillas' },
+      { key: 'tr', label: 'TR', width: 6.5, sumKey: 'red', groupKey: 'DISC', groupLabel: 'DISCIPLINA Y PORTERÍA', groupStyle: XS.GRP_DISCIPLINA, desc: 'TR Rojas' },
+      { key: 'par', label: 'Par.', width: 7.5, sumKey: 'saves', groupKey: 'DISC', groupLabel: 'DISCIPLINA Y PORTERÍA', groupStyle: XS.GRP_DISCIPLINA, desc: 'Par. Paradas' },
+      { key: 'enc', label: 'Enc.', width: 7.5, sumKey: 'goalsConceded', groupKey: 'DISC', groupLabel: 'DISCIPLINA Y PORTERÍA', groupStyle: XS.GRP_DISCIPLINA, desc: 'Enc. Encajados' }
     ];
+
+    const visibleCols = allCols.filter((col) => {
+      if (col.always) return true;
+      if (col.showGroup === 'pass') return rowsPassTot > 0;
+      if (col.showGroup === 'shot') return rowsShotTot > 0;
+      return Boolean(col.sumKey && colSums[col.sumKey] > 0);
+    });
+    const colCount = visibleCols.length;
+    const merges = [];
+    pushExcelMerge(merges, 0, 1, colCount - 1, 1);
+
+    const groupRow = [];
+    let gStart = 0;
+    while (gStart < colCount) {
+      const curGroup = visibleCols[gStart].groupKey;
+      let gEnd = gStart;
+      while (gEnd + 1 < colCount && visibleCols[gEnd + 1].groupKey === curGroup) {
+        gEnd += 1;
+      }
+      const gStyle = visibleCols[gStart].groupStyle;
+      const gLabel = visibleCols[gStart].groupLabel;
+      groupRow.push({ v: gLabel, s: gStyle });
+      for (let k = gStart + 1; k <= gEnd; k += 1) {
+        groupRow.push({ v: '', s: gStyle });
+      }
+      pushExcelMerge(merges, gStart, 2, gEnd, 2);
+      gStart = gEnd + 1;
+    }
+
+    const bannerStyle = isSeason ? XS.SEASON_BANNER : XS.BANNER;
+    const sheetRows = [
+      { h: 34, cells: [{ v: titleBanner, s: bannerStyle }, ...Array(colCount - 1).fill({ v: '', s: bannerStyle })] },
+      { h: 24, cells: groupRow },
+      { h: 30, cells: visibleCols.map((c) => ({ v: c.label, s: XS.TH })) }
+    ];
+
+    const maxStatSpecs = isSeason
+      ? [
+          { key: 'pj', get: (r) => r.matchesPlayed },
+          { key: 'min', get: (r) => r.totalMs },
+          { key: 'pm', get: (r) => r.plusMinus },
+          { key: 'g', get: (r) => r.goals },
+          { key: 'a', get: (r) => r.assists },
+          { key: 'pok', get: (r) => r.passesOk },
+          { key: 'son', get: (r) => r.shotsOn },
+          { key: 'dok', get: (r) => r.dribbleOk },
+          { key: 'rec', get: (r) => r.recoveries },
+          { key: 'par', get: (r) => r.saves }
+        ]
+      : [
+          { key: 'g', get: (r) => r.goals },
+          { key: 'a', get: (r) => r.assists },
+          { key: 'pok', get: (r) => r.passesOk },
+          { key: 'rec', get: (r) => r.recoveries },
+          { key: 'son', get: (r) => r.shotsOn },
+          { key: 'dok', get: (r) => r.dribbleOk },
+          { key: 'fr', get: (r) => r.foulsReceived },
+          { key: 'par', get: (r) => r.saves },
+          { key: 'pm', get: (r) => r.plusMinus }
+        ];
+    const activeRowsForMax = isSeason ? rows.filter((r) => r.matchesPlayed > 0 || r.totalMs > 0) : rows;
+    const maxByKey = {};
+    maxStatSpecs.forEach((spec) => {
+      const mx = activeRowsForMax.reduce((best, r) => Math.max(best, spec.get(r)), -Infinity);
+      if (mx > 0) maxByKey[spec.key] = { max: mx, get: spec.get };
+    });
 
     rows.forEach((r, idx) => {
       const z = idx % 2 === 1;
-      const nameC = z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD;
-      const txtC = z ? XS.ZEBRA_TEXT : XS.CELL;
-      const numC = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
-      const pctC = z ? XS.ZEBRA_PCT : XS.PCT;
-      const pmC = r.plusMinus > 0
-        ? (z ? XS.ZEBRA_PM_POS : XS.PM_POS)
-        : r.plusMinus < 0
-        ? (z ? XS.ZEBRA_PM_NEG : XS.PM_NEG)
-        : (z ? XS.ZEBRA_PM_ZERO : XS.PM_ZERO);
-      const dorsalVal = Number(r.player.number);
+      const isInactive = isSeason && r.matchesPlayed === 0;
+      const nameC = isInactive ? (z ? XS.ZEBRA_MUTED_TEXT : XS.MUTED_TEXT) : (z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD);
+      const txtC = isInactive ? (z ? XS.ZEBRA_MUTED_NUM : XS.MUTED_NUM) : (z ? XS.ZEBRA_TEXT : XS.CELL);
+      const numC = isInactive ? (z ? XS.ZEBRA_MUTED_NUM : XS.MUTED_NUM) : (z ? XS.ZEBRA_NUM : XS.CELL_NUM);
+      const mutedC = z ? XS.ZEBRA_MUTED_NUM : XS.MUTED_NUM;
       const passTot = r.passesOk + r.passesFail;
       const shotTot = r.shotsOn + r.shotsOff;
+      const passPctN = pctNum(r.passesOk, passTot);
+      const shotPctN = pctNum(r.shotsOn, shotTot);
+      const dorsalVal = Number(r.player.number);
 
-      sheetRows.push({
-        h: 23,
-        cells: [
-          { v: Number.isFinite(dorsalVal) ? dorsalVal : r.player.number, s: numC },
-          { v: r.player.name, s: nameC },
-          { v: r.player.position || '—', s: txtC },
-          { v: isSeason ? r.matchesPlayed : r.role, s: txtC },
-          { v: isSeason ? r.subsIn : global.FutsalTimer.formatElapsedClock(r.totalMs), s: numC },
-          { v: isSeason ? global.FutsalTimer.formatElapsedClock(r.totalMs) : r.subsIn, s: numC },
-          { v: r.plusMinus, s: pmC },
-          { v: r.goals, s: r.goals > 0 ? XS.EVT_GREEN : numC },
-          { v: r.assists, s: numC },
-          { v: r.passesOk, s: numC },
-          { v: r.passesFail, s: numC },
-          { v: passTot > 0 ? r.passesOk / passTot : 0, s: pctC },
-          { v: r.turnovers, s: numC },
-          { v: r.shotsOn, s: numC },
-          { v: r.shotsOff, s: numC },
-          { v: shotTot > 0 ? r.shotsOn / shotTot : 0, s: pctC },
-          { v: r.dribbleOk, s: numC },
-          { v: r.recoveries, s: numC },
-          { v: r.foulsCommitted, s: numC },
-          { v: r.foulsReceived, s: numC },
-          { v: r.yellow, s: r.yellow > 0 ? XS.EVT_AMBER : numC },
-          { v: r.red, s: r.red > 0 ? XS.EVT_RED : numC },
-          { v: r.saves, s: numC },
-          { v: r.goalsConceded, s: numC }
-        ]
+      const maxFlags = {};
+      if (!isInactive) {
+        Object.keys(maxByKey).forEach((k) => {
+          if (maxByKey[k].get(r) === maxByKey[k].max) maxFlags[k] = true;
+        });
+      }
+
+      const cells = visibleCols.map((col) => {
+        const k = col.key;
+        const isMax = Boolean(maxFlags[k]);
+        if (k === 'num') return { v: Number.isFinite(dorsalVal) ? dorsalVal : r.player.number, s: numC };
+        if (k === 'name') return { v: r.player.name, s: nameC };
+        if (k === 'pos') return { v: r.player.position || '—', s: txtC };
+        if (k === 'role') return { v: r.role || '—', s: txtC };
+        if (k === 'pj') return { v: r.matchesPlayed, s: isMax ? XS.GOLD_NUM : numC };
+        if (k === 'subs') return { v: r.subsIn, s: numC };
+        if (k === 'min') {
+          return { v: global.FutsalTimer.formatElapsedClock(r.totalMs), s: isMax ? XS.GOLD_CENTER : numC };
+        }
+        if (k === 'pm') {
+          const pmS = isInactive
+            ? mutedC
+            : isMax
+            ? XS.GOLD_PM
+            : r.plusMinus > 0
+            ? (z ? XS.ZEBRA_PM_POS : XS.PM_POS)
+            : r.plusMinus < 0
+            ? (z ? XS.ZEBRA_PM_NEG : XS.PM_NEG)
+            : (z ? XS.ZEBRA_PM_ZERO : XS.PM_ZERO);
+          return { v: r.plusMinus, s: pmS };
+        }
+        if (k === 'pp') {
+          if (passTot === 0) return { v: '—', s: mutedC };
+          const ppS = isInactive
+            ? mutedC
+            : passTot >= 5
+            ? passPctN >= 85
+              ? XS.HEAT_GREEN_PCT
+              : passPctN >= 70
+              ? XS.HEAT_AMBER_PCT
+              : XS.HEAT_RED_PCT
+            : (z ? XS.ZEBRA_PCT : XS.PCT);
+          return { v: r.passesOk / passTot, s: ppS };
+        }
+        if (k === 'sp') {
+          if (shotTot === 0) return { v: '—', s: mutedC };
+          const spS = isInactive
+            ? mutedC
+            : shotTot >= 2
+            ? shotPctN >= 60
+              ? XS.HEAT_GREEN_PCT
+              : shotPctN >= 40
+              ? XS.HEAT_AMBER_PCT
+              : XS.HEAT_RED_PCT
+            : (z ? XS.ZEBRA_PCT : XS.PCT);
+          return { v: r.shotsOn / shotTot, s: spS };
+        }
+        const fieldMap = {
+          g: r.goals,
+          a: r.assists,
+          pok: r.passesOk,
+          pf: r.passesFail,
+          per: r.turnovers,
+          son: r.shotsOn,
+          sof: r.shotsOff,
+          dok: r.dribbleOk,
+          rec: r.recoveries,
+          fc: r.foulsCommitted,
+          fr: r.foulsReceived,
+          ta: r.yellow,
+          tr: r.red,
+          par: r.saves,
+          enc: r.goalsConceded
+        };
+        const val = fieldMap[k] || 0;
+        let cellS = numC;
+        if (!isInactive) {
+          if (isMax) cellS = XS.GOLD_NUM;
+          else if (k === 'g' && val > 0) cellS = XS.EVT_GREEN;
+          else if (k === 'ta' && val > 0) cellS = XS.EVT_AMBER;
+          else if (k === 'tr' && val > 0) cellS = XS.EVT_RED;
+          else if (val === 0) cellS = mutedC;
+        }
+        return { v: val, s: cellS };
       });
+
+      sheetRows.push({ h: 23, cells });
     });
 
     const tPassTot = team.passesOk + team.passesFail;
     const tShotTot = team.shotsOn + team.shotsOff;
     const totSubs = rows.reduce((a, r) => a + r.subsIn, 0);
-    const totAst = rows.reduce((a, r) => a + r.assists, 0);
-    const totFCom = rows.reduce((a, r) => a + r.foulsCommitted, 0);
-    const totFRec = rows.reduce((a, r) => a + r.foulsReceived, 0);
-    const totConc = isSeason ? rows.reduce((a, r) => a + r.goalsConceded, 0) : team.goalsAgainst;
+    const totConc = isSeason ? team.goalsAgainst : team.goalsAgainst;
 
-    sheetRows.push({
-      h: 26,
-      cells: [
-        { v: '—', s: XS.TOTAL_NUM },
-        { v: 'TOTAL EQUIPO', s: XS.TOTAL_TEXT },
-        { v: `${rows.length} jug.`, s: XS.TOTAL_TEXT },
-        { v: isSeason ? (options.playedMatches || '—') : '—', s: XS.TOTAL_NUM },
-        { v: isSeason ? totSubs : '—', s: XS.TOTAL_NUM },
-        { v: isSeason ? '—' : totSubs, s: XS.TOTAL_NUM },
-        { v: team.goalsFor - team.goalsAgainst, s: XS.TOTAL_PM },
-        { v: team.goalsFor, s: XS.TOTAL_NUM },
-        { v: totAst, s: XS.TOTAL_NUM },
-        { v: team.passesOk, s: XS.TOTAL_NUM },
-        { v: team.passesFail, s: XS.TOTAL_NUM },
-        { v: tPassTot > 0 ? team.passesOk / tPassTot : 0, s: XS.TOTAL_PCT },
-        { v: team.turnovers, s: XS.TOTAL_NUM },
-        { v: team.shotsOn, s: XS.TOTAL_NUM },
-        { v: team.shotsOff, s: XS.TOTAL_NUM },
-        { v: tShotTot > 0 ? team.shotsOn / tShotTot : 0, s: XS.TOTAL_PCT },
-        { v: team.dribbleOk, s: XS.TOTAL_NUM },
-        { v: team.recoveries, s: XS.TOTAL_NUM },
-        { v: totFCom, s: XS.TOTAL_NUM },
-        { v: totFRec, s: XS.TOTAL_NUM },
-        { v: team.yellow, s: XS.TOTAL_NUM },
-        { v: team.red, s: XS.TOTAL_NUM },
-        { v: team.saves, s: XS.TOTAL_NUM },
-        { v: totConc, s: XS.TOTAL_NUM }
-      ]
+    const totalCells = visibleCols.map((col) => {
+      const k = col.key;
+      if (k === 'num') return { v: '—', s: XS.TOTAL_NUM };
+      if (k === 'name') return { v: 'TOTAL EQUIPO', s: XS.TOTAL_LEFT };
+      if (k === 'pos') return { v: `${rows.length} jug.`, s: XS.TOTAL_TEXT };
+      if (k === 'role') return { v: '—', s: XS.TOTAL_NUM };
+      if (k === 'pj') return { v: opts.playedMatches !== undefined ? opts.playedMatches : '—', s: XS.TOTAL_NUM };
+      if (k === 'subs') return { v: totSubs, s: XS.TOTAL_NUM };
+      if (k === 'min') return { v: '—', s: XS.TOTAL_NUM };
+      if (k === 'pm') return { v: team.goalsFor - team.goalsAgainst, s: XS.TOTAL_PM };
+      if (k === 'pp') return { v: tPassTot > 0 ? team.passesOk / tPassTot : '—', s: tPassTot > 0 ? XS.TOTAL_PCT : XS.TOTAL_NUM };
+      if (k === 'sp') return { v: tShotTot > 0 ? team.shotsOn / tShotTot : '—', s: tShotTot > 0 ? XS.TOTAL_PCT : XS.TOTAL_NUM };
+      const totMap = {
+        g: team.goalsFor,
+        a: colSums.assists,
+        pok: team.passesOk,
+        pf: team.passesFail,
+        per: team.turnovers,
+        son: team.shotsOn,
+        sof: team.shotsOff,
+        dok: team.dribbleOk,
+        rec: team.recoveries,
+        fc: colSums.foulsCommitted,
+        fr: colSums.foulsReceived,
+        ta: isSeason ? colSums.yellow : team.yellow,
+        tr: isSeason ? colSums.red : team.red,
+        par: team.saves,
+        enc: totConc
+      };
+      return { v: totMap[k] !== undefined ? totMap[k] : 0, s: XS.TOTAL_NUM };
     });
+    sheetRows.push({ h: 26, cells: totalCells });
+
+    // Glosario completo al pie
+    sheetRows.push({ h: 10, cells: Array(colCount).fill({ v: '', s: XS.SPACER }) });
+    sheetRows.push(
+      makeExcelMergedRow(
+        colCount,
+        22,
+        '+/- : Balance de goles con el jugador en pista (goles marcados menos encajados mientras está en juego).',
+        XS.GLOSSARY_HDR,
+        merges,
+        sheetRows.length + 1
+      )
+    );
+    const descLine = visibleCols.filter((c) => c.desc).map((c) => c.desc).join(' · ');
+    sheetRows.push(
+      makeExcelMergedRow(
+        colCount,
+        28,
+        `Siglas visibles: ${descLine}`,
+        XS.GLOSSARY_BODY,
+        merges,
+        sheetRows.length + 1
+      )
+    );
+    sheetRows.push(
+      makeExcelMergedRow(
+        colCount,
+        22,
+        'Resaltado dorado = líder del equipo en columna positiva · Semáforo %P / %T: verde >= 85% / 60%, ámbar >= 70% / 40%, rojo por debajo.',
+        XS.GLOSSARY_BODY,
+        merges,
+        sheetRows.length + 1
+      )
+    );
 
     return buildWorksheetXml(sheetRows, {
-      colWidths: [
-        8.5, 18, 11.5, 10, 9.5, 8.5, 7.5,
-        8, 8, 8.5, 8.5, 9, 8,
-        8.5, 8.5, 8.5, 9,
-        8.5, 8.5, 8.5, 6.5, 6.5, 7.5, 7.5
-      ],
-      merges: [
-        'A1:X1', 'A2:D2', 'E2:G2', 'H2:I2', 'J2:M2',
-        'N2:P2', 'R2:T2', 'U2:X2'
-      ],
+      colWidths: visibleCols.map((c) => c.width),
+      merges,
       freeze: { xSplit: 2, ySplit: 3, topLeftCell: 'C4' },
+      showGridLines: false
+    });
+  }
+
+  /** Construye la hoja Resumen (5 columnas simétricas A..E) para Partido o Temporada. */
+  function buildExcelSummarySheet(opts) {
+    const isSeason = Boolean(opts.isSeason);
+    const merges = [];
+    const rows = [];
+    const addMerged = (h, val, style) => {
+      rows.push(makeExcelMergedRow(5, h, val, style, merges, rows.length + 1));
+    };
+
+    addMerged(36, opts.bannerTitle, isSeason ? XS.SEASON_BANNER : XS.BANNER);
+    addMerged(24, opts.subtitle, isSeason ? XS.SEASON_SUBBANNER : XS.SUBBANNER);
+    rows.push({ h: 10, cells: Array(5).fill({ v: '', s: XS.SPACER }) });
+
+    // Bloque Hero / Identidad
+    if (!isSeason && opts.hero) {
+      const h = opts.hero;
+      const rHdr = rows.length + 1;
+      pushExcelMerge(merges, 0, rHdr, 1, rHdr);
+      pushExcelMerge(merges, 3, rHdr, 4, rHdr);
+      rows.push({
+        h: 22,
+        cells: [
+          { v: 'EQUIPO LOCAL', s: XS.SIDE_HDR },
+          { v: '', s: XS.SIDE_HDR },
+          { v: h.resultText, s: h.resultStyle },
+          { v: 'EQUIPO VISITANTE', s: XS.SIDE_HDR },
+          { v: '', s: XS.SIDE_HDR }
+        ]
+      });
+      const rTeam = rows.length + 1;
+      pushExcelMerge(merges, 0, rTeam, 1, rTeam);
+      pushExcelMerge(merges, 3, rTeam, 4, rTeam);
+      rows.push({
+        h: 38,
+        cells: [
+          { v: h.localName, s: XS.TEAM_NAME },
+          { v: '', s: XS.TEAM_NAME },
+          { v: `${h.localScore} : ${h.awayScore}`, s: XS.SCORE_NUM },
+          { v: h.awayName, s: XS.TEAM_NAME },
+          { v: '', s: XS.TEAM_NAME }
+        ]
+      });
+      const rScor = rows.length + 1;
+      pushExcelMerge(merges, 1, rScor, 4, rScor);
+      rows.push({
+        h: h.scorersHeight,
+        cells: [
+          { v: 'Goleadores', s: XS.LABEL_SLATE },
+          { v: h.scorersText, s: XS.SCORERS_BOX },
+          ...Array(3).fill({ v: '', s: XS.SCORERS_BOX })
+        ]
+      });
+      if (h.notesText) {
+        const rNotes = rows.length + 1;
+        pushExcelMerge(merges, 1, rNotes, 4, rNotes);
+        rows.push({
+          h: h.notesHeight,
+          cells: [
+            { v: 'Notas del partido', s: XS.LABEL_SLATE },
+            { v: h.notesText, s: XS.SCORERS_BOX },
+            ...Array(3).fill({ v: '', s: XS.SCORERS_BOX })
+          ]
+        });
+      }
+    } else if (isSeason && opts.seasonHero) {
+      const sh = opts.seasonHero;
+      const rHdr = rows.length + 1;
+      pushExcelMerge(merges, 0, rHdr, 1, rHdr);
+      rows.push({
+        h: 22,
+        cells: [
+          { v: 'EQUIPO / CLUB', s: XS.SIDE_HDR },
+          { v: '', s: XS.SIDE_HDR },
+          { v: 'VICTORIAS', s: XS.EVT_GREEN },
+          { v: 'EMPATES', s: XS.EVT_BLUE },
+          { v: 'DERROTAS', s: XS.EVT_RED }
+        ]
+      });
+      const rVal = rows.length + 1;
+      pushExcelMerge(merges, 0, rVal, 1, rVal);
+      rows.push({
+        h: 34,
+        cells: [
+          { v: sh.teamName, s: XS.TEAM_NAME },
+          { v: '', s: XS.TEAM_NAME },
+          { v: `${sh.wins} V`, s: XS.KPI_VAL_POS },
+          { v: `${sh.draws} E`, s: XS.KPI_VAL },
+          { v: `${sh.losses} D`, s: XS.KPI_VAL_NEG }
+        ]
+      });
+    }
+
+    // 5 Tarjetas KPI (1:1 en las 5 columnas)
+    rows.push({ h: 10, cells: Array(5).fill({ v: '', s: XS.SPACER }) });
+    rows.push({ h: 22, cells: opts.kpis.map((k) => ({ v: k.title, s: XS.KPI_HDR })) });
+    rows.push({ h: 28, cells: opts.kpis.map((k) => ({ v: k.big, s: k.bigStyle || XS.KPI_VAL })) });
+    rows.push({ h: 24, cells: opts.kpis.map((k) => ({ v: k.sub, s: XS.KPI_SUB })) });
+
+    // Nosotros vs Rival(es)
+    const secStyle = isSeason ? XS.SEASON_SECTION_HDR_LEFT : XS.SECTION_HDR_LEFT;
+    rows.push({ h: 12, cells: Array(5).fill({ v: '', s: XS.SPACER }) });
+    const rCompHdr = rows.length + 1;
+    pushExcelMerge(merges, 0, rCompHdr, 2, rCompHdr);
+    rows.push({
+      h: 26,
+      cells: [
+        { v: opts.comparison.title, s: secStyle },
+        { v: '', s: secStyle },
+        { v: '', s: secStyle },
+        { v: opts.comparison.leftLabel, s: XS.TH },
+        { v: opts.comparison.rightLabel, s: XS.TH }
+      ]
+    });
+    opts.comparison.rows.forEach(([label, v1, v2, isEmph], idx) => {
+      const z = idx % 2 === 1;
+      const lblS = isEmph ? XS.EMPH_LABEL : z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
+      const valS = isEmph ? XS.EMPH_VAL : z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+      const rIdx = rows.length + 1;
+      pushExcelMerge(merges, 0, rIdx, 2, rIdx);
+      rows.push({
+        h: 22,
+        cells: [
+          { v: label, s: lblS },
+          { v: '', s: lblS },
+          { v: '', s: lblS },
+          { v: v1, s: valS },
+          { v: v2, s: valS }
+        ]
+      });
+    });
+    if (opts.comparison.footnote) {
+      addMerged(22, opts.comparison.footnote, XS.NOTE_BOX);
+    }
+
+    // Local vs Visitante (solo Temporada)
+    if (opts.venueSplit && opts.venueSplit.length > 0) {
+      rows.push({ h: 12, cells: Array(5).fill({ v: '', s: XS.SPACER }) });
+      addMerged(25, 'LOCAL VS VISITANTE', secStyle);
+      rows.push({
+        h: 24,
+        cells: ['Condición', 'PJ (V-E-D)', 'GF / GC', 'Dif.', 'GF/GC part.'].map((h) => ({ v: h, s: XS.TH }))
+      });
+      opts.venueSplit.forEach((vs, idx) => {
+        const z = idx % 2 === 1;
+        const txtS = z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
+        const numS = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+        const diff = vs.gf - vs.ga;
+        const diffS = vs.pj === 0 ? XS.MUTED_NUM : diff > 0 ? (z ? XS.ZEBRA_PM_POS : XS.PM_POS) : diff < 0 ? (z ? XS.ZEBRA_PM_NEG : XS.PM_NEG) : numS;
+        rows.push({
+          h: 23,
+          cells: [
+            { v: vs.label, s: z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD },
+            { v: `${vs.pj} (${vs.w}-${vs.d}-${vs.l})`, s: vs.pj > 0 ? numS : XS.MUTED_NUM },
+            { v: vs.pj > 0 ? `${vs.gf} / ${vs.ga}` : '—', s: vs.pj > 0 ? numS : XS.MUTED_NUM },
+            { v: vs.pj > 0 ? diff : '—', s: diffS },
+            { v: vs.pj > 0 ? `${(vs.gf / vs.pj).toFixed(1)} - ${(vs.ga / vs.pj).toFixed(1)}` : '—', s: vs.pj > 0 ? numS : XS.MUTED_NUM }
+          ]
+        });
+      });
+      addMerged(22, 'Desglose de resultados y goles acumulados jugando en casa frente a visitante.', XS.NOTE_BOX);
+    }
+
+    // Eficiencia
+    rows.push({ h: 12, cells: Array(5).fill({ v: '', s: XS.SPACER }) });
+    const rEffHdr = rows.length + 1;
+    pushExcelMerge(merges, 0, rEffHdr, 1, rEffHdr);
+    pushExcelMerge(merges, 3, rEffHdr, 4, rEffHdr);
+    rows.push({
+      h: 26,
+      cells: [
+        { v: opts.efficiencyTitle, s: secStyle },
+        { v: '', s: secStyle },
+        { v: 'VALOR', s: XS.TH },
+        { v: 'QUÉ MIDE', s: XS.TH },
+        { v: '', s: XS.TH }
+      ]
+    });
+    const effList = [
+      ['Acierto de pase', opts.efficiency.passPct, 'Porcentaje de pases completados sobre el total de pases'],
+      ['Tiros a puerta (%)', opts.efficiency.shotsOnPct, 'Porcentaje de tiros propios que van entre los tres palos'],
+      ['Conversión (goles/tiros)', opts.efficiency.conversion, 'Eficacia goleadora sobre el total de tiros realizados'],
+      ['Tiros por gol', opts.efficiency.shotsPerGoal, 'Media de tiros necesarios para anotar un gol'],
+      ['% de paradas', opts.efficiency.savePct, 'Paradas sobre tiros recibidos a puerta (paradas + goles en contra)'],
+      ['Recup. / pérdidas', opts.efficiency.recVsTurn, 'Balance entre balones recuperados y pérdidas cometidas']
+    ];
+    effList.forEach(([lbl, val, desc], idx) => {
+      const z = idx % 2 === 1;
+      const lblS = z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
+      const valS = z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD;
+      const descS = z ? XS.ZEBRA_DETAIL : XS.DETAIL;
+      const rIdx = rows.length + 1;
+      pushExcelMerge(merges, 0, rIdx, 1, rIdx);
+      pushExcelMerge(merges, 3, rIdx, 4, rIdx);
+      rows.push({
+        h: 23,
+        cells: [
+          { v: lbl, s: lblS },
+          { v: '', s: lblS },
+          { v: val, s: z ? XS.ZEBRA_NUM : XS.CELL_NUM },
+          { v: desc, s: descS },
+          { v: '', s: descS }
+        ]
+      });
+      void valS;
+    });
+
+    // Destacados
+    rows.push({ h: 12, cells: Array(5).fill({ v: '', s: XS.SPACER }) });
+    const rLeadHdr = rows.length + 1;
+    pushExcelMerge(merges, 0, rLeadHdr, 1, rLeadHdr);
+    pushExcelMerge(merges, 2, rLeadHdr, 3, rLeadHdr);
+    rows.push({
+      h: 26,
+      cells: [
+        { v: opts.leadersTitle, s: secStyle },
+        { v: '', s: secStyle },
+        { v: 'JUGADOR(ES)', s: XS.TH },
+        { v: '', s: XS.TH },
+        { v: 'DATO', s: XS.TH }
+      ]
+    });
+    if (!opts.leaders || opts.leaders.length === 0) {
+      addMerged(24, 'Sin datos suficientes registrados todavía.', XS.NOTE_BOX);
+    } else {
+      opts.leaders.forEach((ld, idx) => {
+        const z = idx % 2 === 1;
+        const catS = z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD;
+        const plyS = z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
+        const rIdx = rows.length + 1;
+        pushExcelMerge(merges, 0, rIdx, 1, rIdx);
+        pushExcelMerge(merges, 2, rIdx, 3, rIdx);
+        rows.push({
+          h: 23,
+          cells: [
+            { v: ld.title, s: catS },
+            { v: '', s: catS },
+            { v: ld.players, s: plyS },
+            { v: '', s: plyS },
+            { v: ld.value, s: XS.EVT_BLUE }
+          ]
+        });
+      });
+    }
+    if (opts.leadersNote) {
+      addMerged(22, opts.leadersNote, XS.NOTE_BOX);
+    }
+
+    return buildWorksheetXml(rows, {
+      colWidths: [25, 25, 24, 25, 29],
+      merges,
+      showGridLines: false
+    });
+  }
+
+  /** Construye la hoja Análisis y Cohesión (Tramos de 5 min con mapa de calor + Quintetos + Parejas). */
+  function buildExcelAnalysisSheet(opts) {
+    const isSeason = Boolean(opts.isSeason);
+    const buckets = opts.buckets || [];
+    const totalCols = Math.max(6, 1 + buckets.length);
+    const merges = [];
+    const rows = [];
+    const addMerged = (h, val, style) => {
+      rows.push(makeExcelMergedRow(totalCols, h, val, style, merges, rows.length + 1));
+    };
+    const secStyle = isSeason ? XS.SEASON_SECTION_HDR_LEFT : XS.SECTION_HDR_LEFT;
+
+    addMerged(34, opts.bannerTitle, isSeason ? XS.SEASON_BANNER : XS.BANNER);
+    rows.push({ h: 10, cells: Array(totalCols).fill({ v: '', s: XS.SPACER }) });
+
+    // Bloque 1: Tramos de 5 minutos
+    addMerged(25, opts.bucketsTitle, secStyle);
+    const bucketHdrCells = [{ v: 'Métrica', s: XS.TH }].concat(buckets.map((b) => ({ v: b.label, s: XS.TH })));
+    while (bucketHdrCells.length < totalCols) bucketHdrCells.push({ v: '', s: XS.TH });
+    rows.push({ h: 26, cells: bucketHdrCells });
+
+    const bucketMetrics = [
+      { key: 'gf', label: 'Goles a favor', isRed: false },
+      { key: 'ga', label: 'Goles en contra', isRed: true },
+      { key: 'shots', label: 'Tiros nuestros', isRed: false },
+      { key: 'oppShotsOn', label: 'Tiros rival a puerta', isRed: true },
+      { key: 'rec', label: 'Recuperaciones', isRed: false },
+      { key: 'foulsC', label: 'Faltas cometidas', isRed: true },
+      { key: 'foulsR', label: 'Faltas recibidas', isRed: false }
+    ];
+
+    bucketMetrics.forEach((bm, rIdx) => {
+      const z = rIdx % 2 === 1;
+      const rowMax = Math.max(1, ...buckets.map((b) => b[bm.key]));
+      const rCells = [{ v: bm.label, s: z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD }];
+      buckets.forEach((b) => {
+        const val = b[bm.key];
+        let s = z ? XS.ZEBRA_MUTED_NUM : XS.MUTED_NUM;
+        if (val > 0) {
+          const ratio = val / rowMax;
+          if (ratio >= 0.67) s = bm.isRed ? XS.BUCK_R3 : XS.BUCK_G3;
+          else if (ratio >= 0.34) s = bm.isRed ? XS.BUCK_R2 : XS.BUCK_G2;
+          else s = bm.isRed ? XS.BUCK_R1 : XS.BUCK_G1;
+        }
+        rCells.push({ v: val, s });
+      });
+      while (rCells.length < totalCols) rCells.push({ v: '', s: z ? XS.ZEBRA_NUM : XS.CELL_NUM });
+      rows.push({ h: 23, cells: rCells });
+    });
+    addMerged(24, opts.bucketsNote, XS.NOTE_BOX);
+
+    // Helper para bloques de Quintetos y Parejas alineados sobre el mismo grid
+    const appendComboBlock = (title, colLabel, timeLabel, items, note) => {
+      rows.push({ h: 12, cells: Array(totalCols).fill({ v: '', s: XS.SPACER }) });
+      addMerged(25, title, secStyle);
+      const nameSpanEnd = totalCols - 5;
+      const rHdr = rows.length + 1;
+      pushExcelMerge(merges, 0, rHdr, nameSpanEnd, rHdr);
+      const hdrCells = [{ v: colLabel, s: XS.TH }];
+      for (let k = 1; k <= nameSpanEnd; k += 1) hdrCells.push({ v: '', s: XS.TH });
+      hdrCells.push({ v: timeLabel, s: XS.TH }, { v: 'GF', s: XS.TH }, { v: 'GC', s: XS.TH }, { v: '+/-', s: XS.TH });
+      rows.push({ h: 25, cells: hdrCells });
+
+      if (!items || items.length === 0) {
+        addMerged(24, 'Sin datos suficientes (se requieren al menos 30 segundos compartidos con alineación o sustituciones registradas).', XS.NOTE_BOX);
+      } else {
+        items.forEach((it, idx) => {
+          const z = idx % 2 === 1;
+          const lblS = z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
+          const numS = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+          const pmS = it.pm > 0 ? (z ? XS.ZEBRA_PM_POS : XS.PM_POS) : it.pm < 0 ? (z ? XS.ZEBRA_PM_NEG : XS.PM_NEG) : (z ? XS.ZEBRA_PM_ZERO : XS.PM_ZERO);
+          const rIdx = rows.length + 1;
+          pushExcelMerge(merges, 0, rIdx, nameSpanEnd, rIdx);
+          const cells = [{ v: it.label, s: lblS }];
+          for (let k = 1; k <= nameSpanEnd; k += 1) cells.push({ v: '', s: lblS });
+          cells.push(
+            { v: global.FutsalTimer.formatElapsedClock(it.sec * 1000), s: z ? XS.ZEBRA_PLAYER_BOLD : XS.CELL_NUM },
+            { v: it.gf, s: numS },
+            { v: it.ga, s: numS },
+            { v: it.pm, s: pmS }
+          );
+          rows.push({ h: 23, cells });
+        });
+      }
+      addMerged(26, note, XS.NOTE_BOX);
+    };
+
+    appendComboBlock(opts.quintetsTitle, 'Quinteto', 'Min', opts.quintets, opts.quintetsNote);
+    appendComboBlock(opts.pairsTitle, 'Pareja', 'Min juntos', opts.pairs, opts.pairsNote);
+
+    const colWidths = [24];
+    for (let i = 1; i < totalCols; i += 1) {
+      colWidths.push(i >= totalCols - 4 ? 11 : 10);
+    }
+    return buildWorksheetXml(rows, {
+      colWidths,
+      merges,
+      freeze: { xSplit: 1, ySplit: 1, topLeftCell: 'B2' },
       showGridLines: false
     });
   }
 
   function downloadMatchExcel(match) {
     const data = buildMatchReport(match);
-    const { settings, team, possession, excelGoalScorers, rows, timeline, durationMin, resultText } = data;
-    const isAwayXls = match.venue === 'away';
+    const { settings, team, possession, excelGoalScorers, rows, timeline, durationMin, resultText, analysis } = data;
+    const isAwayXls =
+      global.FutsalState && typeof global.FutsalState.isMatchAway === 'function'
+        ? global.FutsalState.isMatchAway(match)
+        : match.venue === 'away';
     const ourFoulsTot = team.foulsAgainstH1 + team.foulsAgainstH2;
     const oppFoulsTot = team.foulsForH1 + team.foulsForH2;
     const passTot = team.passesOk + team.passesFail;
@@ -3135,157 +3727,138 @@
     const awayName = isAwayXls ? (settings.teamName || 'Nuestro Equipo') : (match.opponentName || 'Rival');
     const localScore = isAwayXls ? team.goalsAgainst : team.goalsFor;
     const awayScore = isAwayXls ? team.goalsFor : team.goalsAgainst;
+    const localH1 = isAwayXls ? team.goalsAgainstH1 : team.goalsForH1;
+    const localH2 = isAwayXls ? team.goalsAgainstH2 : team.goalsForH2;
+    const awayH1 = isAwayXls ? team.goalsForH1 : team.goalsAgainstH1;
+    const awayH2 = isAwayXls ? team.goalsForH2 : team.goalsAgainstH2;
     const resultBadgeStyle = resultText === 'VICTORIA' ? XS.EVT_GREEN : resultText === 'DERROTA' ? XS.EVT_RED : XS.EVT_BLUE;
     const scorersText = excelGoalScorers.length ? excelGoalScorers.join('   |   ') : 'Sin goles anotados';
-    const scorersRowHeight = Math.max(26, Math.ceil(scorersText.length / 64) * 16 + 10);
+    const scorersRowHeight = Math.max(26, Math.ceil(scorersText.length / 76) * 16 + 10);
     const notesText = String(match.notes || '').trim();
+    const notesHeight = Math.max(26, Math.ceil(notesText.length / 76) * 16 + 10);
 
-    // Hoja 1: Resumen del partido (4 columnas simétricas centradas)
-    const resumenMerges = ['A1:D1', 'A2:D2', 'B4:C4', 'B6:D6'];
-    const resumenRows = [
-      { h: 36, cells: [{ v: 'FUTSAL LIVE · INFORME DE PARTIDO', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }] },
-      { h: 24, cells: [{ v: `${match.title}  ·  ${formatDisplayDate(match.date)}  ·  ${isAwayXls ? 'Visitante' : 'Local'}  ·  ${durationMin} min/parte`, s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }] },
-      { h: 10, cells: Array(4).fill({ v: '', s: XS.SPACER }) },
-      { h: 22, cells: [{ v: 'EQUIPO LOCAL', s: XS.SIDE_HDR }, { v: resultText, s: resultBadgeStyle }, { v: '', s: resultBadgeStyle }, { v: 'EQUIPO VISITANTE', s: XS.SIDE_HDR }] },
-      { h: 38, cells: [{ v: localName, s: XS.TEAM_NAME }, { v: localScore, s: XS.SCORE_NUM }, { v: awayScore, s: XS.SCORE_NUM }, { v: awayName, s: XS.TEAM_NAME }] },
-      { h: scorersRowHeight, cells: [{ v: 'Goleadores', s: XS.LABEL_SLATE }, { v: scorersText, s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }] }
-    ];
-    if (notesText) {
-      const notesHeight = Math.max(26, Math.ceil(notesText.length / 64) * 16 + 10);
-      resumenMerges.push(`B${resumenRows.length + 1}:D${resumenRows.length + 1}`);
-      resumenRows.push({ h: notesHeight, cells: [{ v: 'Notas del partido', s: XS.LABEL_SLATE }, { v: notesText, s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }, { v: '', s: XS.SCORERS_BOX }] });
+    let posBig = 'No registrada';
+    let posSub = 'Activa el seguimiento de pases';
+    if (possession && possession.totalMs > 0) {
+      const leftPos = isAwayXls ? possession.oppPct : possession.usPct;
+      const rightPos = isAwayXls ? possession.usPct : possession.oppPct;
+      const h1TotPos = (possession.usH1Ms || 0) + (possession.oppH1Ms || 0);
+      const h2TotPos = (possession.usH2Ms || 0) + (possession.oppH2Ms || 0);
+      const h1Us = h1TotPos > 0 ? Math.round(((possession.usH1Ms || 0) / h1TotPos) * 100) : null;
+      const h2Us = h2TotPos > 0 ? Math.round(((possession.usH2Ms || 0) / h2TotPos) * 100) : null;
+      const h1Str = h1Us === null ? '—' : isAwayXls ? `${100 - h1Us}-${h1Us}` : `${h1Us}-${100 - h1Us}`;
+      const h2Str = h2Us === null ? '—' : isAwayXls ? `${100 - h2Us}-${h2Us}` : `${h2Us}-${100 - h2Us}`;
+      posBig = `${leftPos}% - ${rightPos}%`;
+      posSub = `1.ª ${h1Str} · 2.ª ${h2Str}`;
     }
 
-    // Tira de 4 tarjetas KPI
-    resumenRows.push({ h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) });
-    resumenRows.push({
-      h: 22,
-      cells: [
-        { v: 'ACIERTO DE PASE', s: XS.KPI_HDR },
-        { v: 'TIROS A PUERTA', s: XS.KPI_HDR },
-        { v: 'RECUP. / PÉRDIDAS', s: XS.KPI_HDR },
-        { v: 'PARADAS PORTERO', s: XS.KPI_HDR }
-      ]
-    });
-    resumenRows.push({
-      h: 32,
-      cells: [
-        { v: passTot > 0 ? `${passPct}% (${team.passesOk}/${passTot})` : '0% (0/0)', s: XS.KPI_VAL },
-        { v: `${team.shotsOn}/${shotTot} (${shotPct}%)`, s: XS.KPI_VAL },
-        { v: `${team.recoveries} / ${team.turnovers}`, s: XS.KPI_VAL },
-        { v: team.saves, s: XS.KPI_VAL }
-      ]
-    });
-
-    // Bloque COMPARATIVA DEL ENCUENTRO
-    resumenRows.push({ h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) });
-    resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
-    resumenRows.push({
-      h: 26,
-      cells: [
-        { v: 'COMPARATIVA DEL ENCUENTRO', s: XS.SECTION_HDR },
-        { v: '', s: XS.SECTION_HDR },
-        { v: settings.teamName || 'Nuestro Equipo', s: XS.TH },
-        { v: match.opponentName || 'Rival', s: XS.TH }
-      ]
-    });
+    const matchKpis = [
+      {
+        title: 'PARCIALES Y CÓRNERS',
+        big: `1.ª ${localH1}-${awayH1} · 2.ª ${localH2}-${awayH2}`,
+        sub: `Córners: ${team.cornersFor} fav / ${team.cornersAgainst} con`
+      },
+      {
+        title: 'POSESIÓN',
+        big: posBig,
+        sub: posSub
+      },
+      {
+        title: 'PASES (% ACIERTO)',
+        big: passTot > 0 ? `${passPct}% (${team.passesOk}/${passTot})` : 'Sin registro',
+        sub: `Fallados: ${team.passesFail} · Pérdidas: ${team.turnovers}`
+      },
+      {
+        title: 'TIROS Y EFICACIA',
+        big: shotTot > 0 ? `${team.shotsOn}/${shotTot} puerta (${shotPct}%)` : '0 tiros',
+        sub: `Conv.: ${analysis.efficiency.conversion} · ${analysis.efficiency.shotsPerGoal} tiros/gol`
+      },
+      {
+        title: 'DEFENSA Y PORTERÍA',
+        big: `${team.recoveries} Recuperaciones · ${team.saves} Paradas`,
+        bigStyle: XS.KPI_VAL_SM,
+        sub: `% par: ${analysis.efficiency.savePct} · ${team.yellow} TA / ${team.red} TR`
+      }
+    ];
 
     const compRows = [
       ['Goles totales', team.goalsFor, team.goalsAgainst, true],
       ['Goles 1.ª Parte', team.goalsForH1, team.goalsAgainstH1, false],
       ['Goles 2.ª Parte', team.goalsForH2, team.goalsAgainstH2, false],
+      ['Tiros a puerta*', team.shotsOn, team.saves + team.goalsAgainst, false],
+      ['Córners', team.cornersFor, team.cornersAgainst, false],
       ['Faltas 1.ª Parte', team.foulsAgainstH1, team.foulsForH1, false],
       ['Faltas 2.ª Parte', team.foulsAgainstH2, team.foulsForH2, false],
       ['Faltas totales', ourFoulsTot, oppFoulsTot, true],
-      ['Córners', team.cornersFor, team.cornersAgainst, false]
-    ];
-    compRows.forEach(([label, v1, v2, isEmph], idx) => {
-      const z = idx % 2 === 1;
-      const lblStyle = isEmph ? XS.EMPH_LABEL : z ? XS.ZEBRA_TEXT : XS.CELL;
-      const valStyle = isEmph ? XS.EMPH_VAL : z ? XS.ZEBRA_NUM : XS.CELL_NUM;
-      resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
-      resumenRows.push({
-        h: 23,
-        cells: [
-          { v: label, s: lblStyle },
-          { v: '', s: lblStyle },
-          { v: v1, s: valStyle },
-          { v: v2, s: valStyle }
-        ]
-      });
-    });
-
-    // Bloque RENDIMIENTO DEL EQUIPO
-    resumenRows.push({ h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) });
-    resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
-    resumenRows.push({
-      h: 26,
-      cells: [
-        { v: 'RENDIMIENTO DEL EQUIPO', s: XS.SECTION_HDR },
-        { v: '', s: XS.SECTION_HDR },
-        { v: 'TOTAL', s: XS.TH },
-        { v: 'DETALLE', s: XS.TH }
-      ]
-    });
-
-    const teamMetrics = [
-      ['Pases acertados', team.passesOk, passTot > 0 ? `${passPct}% de acierto` : '—'],
-      ['Pases fallados', team.passesFail, passTot > 0 ? `de ${passTot} pases` : '—'],
-      ['Pérdidas de balón', team.turnovers, '—'],
       ...(possession && possession.totalMs > 0
-        ? [[
-            'Posesión estimada (Nos. / Rival)',
-            `${possession.usPct}% - ${possession.oppPct}%`,
-            `${global.FutsalTimer.formatElapsedClock(possession.usMs)} vs ${global.FutsalTimer.formatElapsedClock(possession.oppMs)}`
-          ]]
-        : []),
-      ['Tiros a puerta', team.shotsOn, shotTot > 0 ? `${shotPct}% a puerta` : '—'],
-      ['Tiros fuera', team.shotsOff, shotTot > 0 ? `de ${shotTot} tiros` : '—'],
-      ['Regates con éxito', team.dribbleOk, '—'],
-      ['Recuperaciones', team.recoveries, '—'],
-      ['Paradas de portero', team.saves, '—'],
-      ['Tarjetas (Amarillas / Rojas)', `${team.yellow} / ${team.red}`, '—']
+        ? [['Posesión estimada (%)', `${possession.usPct}%`, `${possession.oppPct}%`, false]]
+        : [])
     ];
-    teamMetrics.forEach(([label, val, detail], idx) => {
-      const z = idx % 2 === 1;
-      const lblStyle = z ? XS.ZEBRA_TEXT : XS.CELL;
-      const valStyle = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
-      resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
-      resumenRows.push({
-        h: 23,
-        cells: [
-          { v: label, s: lblStyle },
-          { v: '', s: lblStyle },
-          { v: val, s: valStyle },
-          { v: detail, s: valStyle }
-        ]
-      });
+
+    // Hoja 1: Resumen
+    const sheet1 = buildExcelSummarySheet({
+      isSeason: false,
+      bannerTitle: 'FUTSAL LIVE · INFORME DE PARTIDO',
+      subtitle: `${match.title}  ·  ${formatDisplayDate(match.date)}  ·  ${isAwayXls ? 'Visitante' : 'Local'}  ·  ${durationMin} min/parte`,
+      hero: {
+        localName,
+        awayName,
+        localScore,
+        awayScore,
+        resultText,
+        resultStyle: resultBadgeStyle,
+        scorersText,
+        scorersHeight: scorersRowHeight,
+        notesText,
+        notesHeight
+      },
+      kpis: matchKpis,
+      comparison: {
+        title: 'NOSOTROS VS RIVAL',
+        leftLabel: settings.teamName || 'Nuestro Equipo',
+        rightLabel: match.opponentName || 'Rival',
+        rows: compRows,
+        footnote: '* Tiros a puerta del rival = paradas de nuestro portero + goles encajados.'
+      },
+      efficiencyTitle: 'EFICIENCIA',
+      efficiency: analysis.efficiency,
+      leadersTitle: 'DESTACADOS DEL PARTIDO',
+      leaders: analysis.leaders
     });
 
-    const sheet1 = buildWorksheetXml(resumenRows, {
-      colWidths: [24, 24, 24, 24],
-      merges: resumenMerges,
-      showGridLines: false
+    // Hoja 2: Análisis y Cohesión
+    const sheet2 = buildExcelAnalysisSheet({
+      isSeason: false,
+      bannerTitle: `ANÁLISIS Y COHESIÓN  ·  ${match.title} (${settings.teamName || 'Nuestro Equipo'} vs ${match.opponentName || 'Rival'})`,
+      bucketsTitle: 'TRAMOS DE 5 MINUTOS',
+      buckets: analysis.buckets,
+      bucketsNote: 'Suma de acciones en tramos de 5 minutos durante el partido (verde: ataque/recuperación; rojo: goles/tiros rivales y faltas).',
+      quintetsTitle: 'QUINTETOS MÁS UTILIZADOS',
+      quintets: analysis.quintets,
+      quintetsNote: 'Combinaciones de 5 jugadores que más tiempo han coincidido en pista (mín. 30 s). Min: tiempo juntos · GF/GC: goles a favor y en contra · +/-: balance.',
+      pairsTitle: 'PAREJAS DE CAMPO',
+      pairs: analysis.pairs,
+      pairsNote: 'Parejas de jugadores de pista (sin portero) que más tiempo han compartido juntas (mín. 30 s). Min juntos: tiempo compartido · GF/GC y +/-: goles con ambos en pista.'
     });
 
-    // Hoja 2: Jugadores
-    const sheet2 = buildExcelPlayerSheet(
-      `ESTADÍSTICAS POR JUGADOR  ·  ${match.title} vs ${match.opponentName}`,
+    // Hoja 3: Jugadores
+    const sheet3 = buildExcelPlayerSheet(
+      `ESTADÍSTICAS POR JUGADOR  ·  ${match.title} vs ${match.opponentName || 'Rival'}`,
       rows,
       team,
       { isSeason: false }
     );
 
-    // Hoja 3: Cronología
+    // Hoja 4: Cronología
     const tlMerges = ['A1:E1'];
     const tlRows = [
-      { h: 34, cells: [{ v: `CRONOLOGÍA DEL PARTIDO  ·  ${match.title}  (${settings.teamName} vs ${match.opponentName})`, s: XS.BANNER }, ...Array(4).fill({ v: '', s: XS.BANNER })] },
+      { h: 34, cells: [{ v: `CRONOLOGÍA DEL PARTIDO  ·  ${match.title}  (${settings.teamName || 'Nuestro Equipo'} vs ${match.opponentName || 'Rival'})`, s: XS.BANNER }, ...Array(4).fill({ v: '', s: XS.BANNER })] },
       { h: 28, cells: ['Parte / Minuto', 'Evento', 'Protagonista', 'Asist. / Sale', 'Detalle'].map((h) => ({ v: h, s: XS.TH })) }
     ];
 
     if (timeline.length === 0) {
       tlMerges.push('A3:E3');
-      tlRows.push({ h: 26, cells: [{ v: 'No hay eventos registrados en la cronología de este partido.', s: XS.CELL }, ...Array(4).fill({ v: '', s: XS.CELL })] });
+      tlRows.push({ h: 26, cells: [{ v: 'No hay eventos registrados en la cronología de este partido.', s: XS.CELL_LEFT }, ...Array(4).fill({ v: '', s: XS.CELL_LEFT })] });
     } else {
       let currentHalf = 0;
       let rowStripe = 0;
@@ -3303,7 +3876,7 @@
         const z = rowStripe % 2 === 1;
         rowStripe += 1;
         const cCenter = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
-        const cText = z ? XS.ZEBRA_TEXT : XS.CELL;
+        const cText = z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
         const cDetail = z ? XS.ZEBRA_DETAIL : XS.DETAIL;
         let evtStyle = cCenter;
         if (ev.type === 'goal') evtStyle = XS.EVT_GREEN;
@@ -3328,15 +3901,15 @@
             { v: ev.minute, s: cCenter },
             { v: stripHashFromNumber(ev.label), s: evtStyle },
             { v: ev.excelPlayer, s: cText },
-            { v: ev.excelOther || '—', s: cText },
+            { v: ev.excelOther || '—', s: ev.excelOther ? cText : cCenter },
             { v: stripHashFromNumber(ev.excelDetail) || '—', s: ev.excelDetail && ev.excelDetail !== '—' ? cDetail : cCenter }
           ]
         });
       });
     }
 
-    const sheet3 = buildWorksheetXml(tlRows, {
-      colWidths: [15, 24, 22, 22, 28],
+    const sheet4 = buildWorksheetXml(tlRows, {
+      colWidths: [15, 24, 22, 22, 30],
       merges: tlMerges,
       freeze: { xSplit: 0, ySplit: 2, topLeftCell: 'A3' },
       showGridLines: false
@@ -3344,8 +3917,9 @@
 
     const xlsxBytes = buildXlsxBytes([
       { name: 'Resumen', xml: sheet1 },
-      { name: 'Jugadores', xml: sheet2 },
-      { name: 'Cronología', xml: sheet3 }
+      { name: 'Análisis y Cohesión', xml: sheet2 },
+      { name: 'Jugadores', xml: sheet3 },
+      { name: 'Cronología', xml: sheet4 }
     ]);
 
     const filename = `partido_${match.title}_${match.opponentName}.xlsx`;
@@ -3514,7 +4088,7 @@
         </div>
       `,
       pdfDesc: 'A4 con estadísticas, análisis, rotaciones y acta',
-      excelDesc: 'Libro editable con 3 hojas: Resumen, Jugadores y Cronología',
+      excelDesc: 'Libro editable con 4 hojas: Resumen, Análisis y Cohesión, Jugadores y Cronología',
       pdfToast: 'Informe PDF descargado',
       excelToast: 'Informe Excel (.xlsx) descargado',
       onPdf: () => {
@@ -3984,149 +4558,195 @@
     const settings = (global.FutsalState && global.FutsalState.state && global.FutsalState.state.settings) || {};
     const teamName = settings.teamName || 'Nuestro Equipo';
     const { team, rows } = dataset;
-    const record = computeSeasonRecord(matches);
+    const analysis = buildSeasonAnalysis(dataset, matches, settings);
+    const { record, venueSplit, buckets, quintets, pairs, efficiency, leaders } = analysis;
+    const isAwayFn =
+      global.FutsalState && typeof global.FutsalState.isMatchAway === 'function'
+        ? global.FutsalState.isMatchAway
+        : (m) => m && m.venue === 'away';
+
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
     const passPct = pctNum(team.passesOk, passTot);
     const shotPct = pctNum(team.shotsOn, shotTot);
     const goalDiff = team.goalsFor - team.goalsAgainst;
+    const totTa = rows.reduce((a, r) => a + r.yellow, 0);
+    const totTr = rows.reduce((a, r) => a + r.red, 0);
 
-    // Hoja 1: Resumen Temporada (4 columnas simétricas centradas)
-    const resumenMerges = ['A1:D1', 'A2:D2'];
-    const diffStyle = goalDiff > 0 ? XS.KPI_VAL_POS : goalDiff < 0 ? XS.KPI_VAL_NEG : XS.KPI_VAL;
-    const resumenRows = [
-      { h: 36, cells: [{ v: 'FUTSAL LIVE · INFORME DE TEMPORADA', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }, { v: '', s: XS.BANNER }] },
-      { h: 24, cells: [{ v: `${teamName}  ·  ${record.played} partidos  (${record.wins}V · ${record.draws}E · ${record.losses}D)`, s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }, { v: '', s: XS.SUBBANNER }] },
-      { h: 10, cells: Array(4).fill({ v: '', s: XS.SPACER }) },
+    const seasonPoss = team.possession && team.possession.totalMs > 0 ? team.possession : null;
+    const seasonUsPosPct = seasonPoss ? pctNum(seasonPoss.usMs, seasonPoss.totalMs) : 0;
+    const seasonOppPosPct = seasonPoss ? 100 - seasonUsPosPct : 0;
+    let posBig = 'No registrada';
+    let posSub = 'Activa el seguimiento de pases';
+    if (seasonPoss) {
+      const h1TotPos = (seasonPoss.usH1Ms || 0) + (seasonPoss.oppH1Ms || 0);
+      const h2TotPos = (seasonPoss.usH2Ms || 0) + (seasonPoss.oppH2Ms || 0);
+      const h1Us = h1TotPos > 0 ? Math.round(((seasonPoss.usH1Ms || 0) / h1TotPos) * 100) : null;
+      const h2Us = h2TotPos > 0 ? Math.round(((seasonPoss.usH2Ms || 0) / h2TotPos) * 100) : null;
+      const h1Str = h1Us === null ? '—' : `${h1Us}-${100 - h1Us}`;
+      const h2Str = h2Us === null ? '—' : `${h2Us}-${100 - h2Us}`;
+      posBig = `${seasonUsPosPct}% - ${seasonOppPosPct}%`;
+      posSub = `1.ª ${h1Str} · 2.ª ${h2Str}`;
+    }
+
+    const gfAvg1 = record.played > 0 ? (team.goalsFor / record.played).toFixed(1) : '0.0';
+    const gaAvg1 = record.played > 0 ? (team.goalsAgainst / record.played).toFixed(1) : '0.0';
+    const gfAvg2 = record.played > 0 ? (team.goalsFor / record.played).toFixed(2) : '0.00';
+    const gaAvg2 = record.played > 0 ? (team.goalsAgainst / record.played).toFixed(2) : '0.00';
+    const diffStr = goalDiff > 0 ? `+${goalDiff}` : String(goalDiff);
+
+    const seasonKpis = [
       {
-        h: 22,
-        cells: [
-          { v: 'PARTIDOS / RECORD', s: XS.KPI_HDR },
-          { v: 'GOLES FAVOR / CONTRA', s: XS.KPI_HDR },
-          { v: 'DIFERENCIA', s: XS.KPI_HDR },
-          { v: 'ACIERTO DE PASE', s: XS.KPI_HDR }
-        ]
+        title: 'GOLES (FAVOR / CONTRA)',
+        big: `${team.goalsFor} / ${team.goalsAgainst} (${diffStr})`,
+        sub: `${gfAvg1}-${gaAvg1}/part · 1.ª ${team.goalsForH1}-${team.goalsAgainstH1} · 2.ª ${team.goalsForH2}-${team.goalsAgainstH2}`
       },
       {
-        h: 32,
-        cells: [
-          { v: `${record.played} PJ (${record.wins}V · ${record.draws}E · ${record.losses}D)`, s: XS.KPI_VAL },
-          { v: `${team.goalsFor} - ${team.goalsAgainst}`, s: XS.KPI_VAL },
-          { v: `${goalDiff > 0 ? '+' : ''}${goalDiff}`, s: diffStyle },
-          { v: passTot > 0 ? `${passPct}% (${team.passesOk}/${passTot})` : '0% (0/0)', s: XS.KPI_VAL }
-        ]
+        title: 'POSESIÓN MEDIA',
+        big: posBig,
+        sub: posSub
       },
-      { h: 12, cells: Array(4).fill({ v: '', s: XS.SPACER }) }
+      {
+        title: 'PASES (% ACIERTO)',
+        big: passTot > 0 ? `${passPct}% (${team.passesOk}/${passTot})` : 'Sin registro',
+        sub: `Fallados: ${team.passesFail} · Pérdidas: ${team.turnovers}`
+      },
+      {
+        title: 'TIROS Y EFICACIA',
+        big: shotTot > 0 ? `${team.shotsOn}/${shotTot} puerta (${shotPct}%)` : '0 tiros',
+        sub: `Conv.: ${efficiency.conversion} · ${efficiency.shotsPerGoal} tiros/gol`
+      },
+      {
+        title: 'DEFENSA Y PORTERÍA',
+        big: `${team.recoveries} Recuperaciones · ${team.saves} Paradas`,
+        bigStyle: XS.KPI_VAL_SM,
+        sub: `% par: ${efficiency.savePct} · ${totTa} TA / ${totTr} TR`
+      }
     ];
 
-    resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
-    resumenRows.push({
-      h: 26,
-      cells: [
-        { v: 'INDICADOR DE TEMPORADA', s: XS.SECTION_HDR },
-        { v: '', s: XS.SECTION_HDR },
-        { v: 'TOTAL', s: XS.TH },
-        { v: 'DETALLE', s: XS.TH }
-      ]
-    });
-
-    const seasonPossXls = team.possession && team.possession.totalMs > 0 ? team.possession : null;
-    const seasonUsPosPctXls = seasonPossXls ? pctNum(seasonPossXls.usMs, seasonPossXls.totalMs) : 0;
-
-    const seasonMetrics = [
-      ['Goles 1.ª Parte (Favor / Contra)', `${team.goalsForH1} - ${team.goalsAgainstH1}`, '—'],
-      ['Goles 2.ª Parte (Favor / Contra)', `${team.goalsForH2} - ${team.goalsAgainstH2}`, '—'],
-      ['Pases acertados', team.passesOk, passTot > 0 ? `${passPct}% de acierto` : '—'],
-      ['Pases fallados', team.passesFail, passTot > 0 ? `de ${passTot} pases` : '—'],
-      ['Pérdidas de balón', team.turnovers, '—'],
-      ...(seasonPossXls
-        ? [[
-            'Posesión estimada (Nos. / Rival)',
-            `${seasonUsPosPctXls}% - ${100 - seasonUsPosPctXls}%`,
-            `${seasonPossXls.matches} ${seasonPossXls.matches === 1 ? 'partido' : 'partidos'} con pases`
-          ]]
-        : []),
-      ['Tiros a puerta', team.shotsOn, shotTot > 0 ? `${shotPct}% a puerta` : '—'],
-      ['Tiros fuera', team.shotsOff, shotTot > 0 ? `de ${shotTot} tiros` : '—'],
-      ['Regates con éxito', team.dribbleOk, '—'],
-      ['Recuperaciones', team.recoveries, '—'],
-      ['Paradas de portero', team.saves, '—'],
-      ['Faltas cometidas (Nosotros)', team.foulsAgainstH1 + team.foulsAgainstH2, `1.ª: ${team.foulsAgainstH1} · 2.ª: ${team.foulsAgainstH2}`],
-      ['Faltas recibidas (Rival)', team.foulsForH1 + team.foulsForH2, `1.ª: ${team.foulsForH1} · 2.ª: ${team.foulsForH2}`],
-      ['Córners (Favor / Contra)', `${team.cornersFor} / ${team.cornersAgainst}`, '—'],
-      ['Tarjetas (Amarillas / Rojas)', `${team.yellow || 0} / ${team.red || 0}`, '—']
+    const compRows = [
+      ['Goles totales', team.goalsFor, team.goalsAgainst, true],
+      ['Goles 1.ª Parte', team.goalsForH1, team.goalsAgainstH1, false],
+      ['Goles 2.ª Parte', team.goalsForH2, team.goalsAgainstH2, false],
+      ['Tiros a puerta*', team.shotsOn, team.saves + team.goalsAgainst, false],
+      ['Córners', team.cornersFor, team.cornersAgainst, false],
+      ['Faltas 1.ª Parte', team.foulsAgainstH1, team.foulsForH1, false],
+      ['Faltas 2.ª Parte', team.foulsAgainstH2, team.foulsForH2, false],
+      ['Faltas totales', team.foulsAgainstH1 + team.foulsAgainstH2, team.foulsForH1 + team.foulsForH2, true],
+      ...(seasonPoss ? [['Posesión media (%)', `${seasonUsPosPct}%`, `${seasonOppPosPct}%`, false]] : [])
     ];
-    seasonMetrics.forEach(([label, val, detail], idx) => {
-      const z = idx % 2 === 1;
-      const lblStyle = z ? XS.ZEBRA_TEXT : XS.CELL;
-      const valStyle = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
-      resumenMerges.push(`A${resumenRows.length + 1}:B${resumenRows.length + 1}`);
-      resumenRows.push({
-        h: 23,
-        cells: [
-          { v: label, s: lblStyle },
-          { v: '', s: lblStyle },
-          { v: val, s: valStyle },
-          { v: detail, s: valStyle }
-        ]
-      });
+
+    // Hoja 1: Resumen (identidad azul marino + dorado mate)
+    const sheet1 = buildExcelSummarySheet({
+      isSeason: true,
+      bannerTitle: 'FUTSAL LIVE · INFORME DE TEMPORADA',
+      subtitle: `${teamName}  ·  ${record.played} ${record.played === 1 ? 'partido disputado' : 'partidos disputados'}  ·  ${record.wins}V · ${record.draws}E · ${record.losses}D  ·  Generado ${formatDisplayDate(new Date().toISOString().slice(0, 10))}`,
+      seasonHero: {
+        teamName,
+        wins: record.wins,
+        draws: record.draws,
+        losses: record.losses
+      },
+      kpis: seasonKpis,
+      comparison: {
+        title: 'NOSOTROS VS RIVALES (ACUMULADO)',
+        leftLabel: teamName,
+        rightLabel: 'Rivales',
+        rows: compRows,
+        footnote: '* Tiros a puerta de los rivales = paradas de nuestros porteros + goles encajados.'
+      },
+      venueSplit,
+      efficiencyTitle: 'EFICIENCIA GLOBAL',
+      efficiency,
+      leadersTitle: 'DESTACADOS DE TEMPORADA',
+      leaders,
+      leadersNote: 'Totales acumulados de temporada; entre paréntesis aparece la media por partido jugado (/PJ).'
     });
 
-    const sheet1 = buildWorksheetXml(resumenRows, {
-      colWidths: [24, 24, 24, 24],
-      merges: resumenMerges,
-      showGridLines: false
+    // Hoja 2: Análisis y Cohesión
+    const sheet2 = buildExcelAnalysisSheet({
+      isSeason: true,
+      bannerTitle: `ANÁLISIS Y COHESIÓN DE TEMPORADA  ·  ${teamName}`,
+      bucketsTitle: 'TRAMOS DE 5 MINUTOS · ACUMULADO DE TEMPORADA',
+      buckets,
+      bucketsNote: 'Suma de acciones en tramos de 5 minutos a lo largo de la temporada (verde: ataque/recuperación; rojo: goles/tiros rivales y faltas).',
+      quintetsTitle: 'QUINTETOS MÁS UTILIZADOS (TEMPORADA)',
+      quintets,
+      quintetsNote: 'Combinaciones de 5 jugadores que más tiempo han coincidido en pista a lo largo de los partidos disputados con registro (mín. 30 s). Min: tiempo juntos · GF/GC: goles a favor y en contra · +/-: balance.',
+      pairsTitle: 'PAREJAS DE CAMPO (TEMPORADA)',
+      pairs,
+      pairsNote: 'Parejas de jugadores de pista (sin portero) que más tiempo han compartido juntas en todos los partidos con registro de tiempo (mín. 30 s). Min juntos: tiempo compartido · GF/GC y +/-: goles con ambos en pista.'
     });
 
-    // Hoja 2: Jugadores
-    const sheet2 = buildExcelPlayerSheet(
+    // Hoja 3: Jugadores
+    const sheet3 = buildExcelPlayerSheet(
       `ESTADÍSTICAS DE TEMPORADA  ·  ${teamName}`,
       rows,
       team,
       { isSeason: true, playedMatches: record.played }
     );
 
-    // Hoja 3: Partidos
+    // Hoja 4: Partidos
+    const matchMerges = ['A1:H1'];
     const matchRows = [
-      { h: 34, cells: [{ v: `HISTORIAL DE PARTIDOS  ·  ${teamName}`, s: XS.BANNER }, ...Array(7).fill({ v: '', s: XS.BANNER })] },
+      { h: 34, cells: [{ v: `HISTORIAL DE PARTIDOS  ·  ${teamName}`, s: XS.SEASON_BANNER }, ...Array(7).fill({ v: '', s: XS.SEASON_BANNER })] },
       { h: 28, cells: ['Jornada', 'Fecha', 'Condición', 'Rival', 'Estado', 'GF', 'GC', 'Resultado'].map((h) => ({ v: h, s: XS.TH })) }
     ];
-    (matches || []).forEach((m, idx) => {
-      const z = idx % 2 === 1;
-      const cCenter = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
-      const cText = z ? XS.ZEBRA_TEXT : XS.CELL;
-      const live = m.liveState || {};
-      const gf = live.teamScore || 0;
-      const ga = live.opponentScore || 0;
-      const isFin = m.status === 'finished';
-      const resLabel = !isFin ? '—' : gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
-      const resStyle = !isFin ? cCenter : gf > ga ? XS.EVT_GREEN : gf < ga ? XS.EVT_RED : XS.EVT_BLUE;
+    const matchList = matches || [];
+    if (matchList.length === 0) {
+      matchMerges.push('A3:H3');
       matchRows.push({
-        h: 24,
-        cells: [
-          { v: m.title, s: cText },
-          { v: formatDisplayDate(m.date), s: cCenter },
-          { v: m.venue === 'away' ? 'Visitante' : 'Local', s: cCenter },
-          { v: m.opponentName, s: cText },
-          { v: isFin ? 'Finalizado' : m.status === 'pre' ? 'Pendiente' : 'En curso', s: cCenter },
-          { v: gf, s: cCenter },
-          { v: ga, s: cCenter },
-          { v: resLabel, s: resStyle }
-        ]
+        h: 26,
+        cells: [{ v: 'No hay partidos registrados todavía.', s: XS.NOTE_BOX }, ...Array(7).fill({ v: '', s: XS.NOTE_BOX })]
       });
-    });
+    } else {
+      matchList.forEach((m, idx) => {
+        const z = idx % 2 === 1;
+        const cCenter = z ? XS.ZEBRA_NUM : XS.CELL_NUM;
+        const cText = z ? XS.ZEBRA_LEFT : XS.CELL_LEFT;
+        const live = m.liveState || {};
+        const gf = live.teamScore || 0;
+        const ga = live.opponentScore || 0;
+        const isFin = m.status === 'finished';
+        const isPre = m.status === 'pre';
+        const resLabel = !isFin ? '—' : gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
+        const resStyle = !isFin ? XS.MUTED_NUM : gf > ga ? XS.EVT_GREEN : gf < ga ? XS.EVT_RED : XS.EVT_BLUE;
+        matchRows.push({
+          h: 24,
+          cells: [
+            { v: m.title, s: z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD },
+            { v: formatDisplayDate(m.date), s: cCenter },
+            { v: isAwayFn(m) ? 'Visitante' : 'Local', s: cCenter },
+            { v: m.opponentName || 'Rival', s: cText },
+            { v: isFin ? 'Finalizado' : isPre ? 'Pendiente' : 'En curso', s: cCenter },
+            { v: isPre ? '—' : gf, s: isPre ? XS.MUTED_NUM : cCenter },
+            { v: isPre ? '—' : ga, s: isPre ? XS.MUTED_NUM : cCenter },
+            { v: resLabel, s: resStyle }
+          ]
+        });
+      });
+    }
 
-    const sheet3 = buildWorksheetXml(matchRows, {
+    const winPct = record.played > 0 ? pctNum(record.wins, record.played) : 0;
+    const summaryText =
+      record.played > 0
+        ? `Resumen global (${record.played} PJ): ${winPct}% victorias · Media ${gfAvg2} GF/partido · ${gaAvg2} GC/partido · Diferencia total ${diffStr}.`
+        : 'Resumen global: sin partidos disputados todavía.';
+    matchRows.push({ h: 10, cells: Array(8).fill({ v: '', s: XS.SPACER }) });
+    matchRows.push(makeExcelMergedRow(8, 24, summaryText, XS.NOTE_BOX, matchMerges, matchRows.length + 1));
+
+    const sheet4 = buildWorksheetXml(matchRows, {
       colWidths: [18, 14, 13, 24, 14, 9, 9, 14],
-      merges: ['A1:H1'],
+      merges: matchMerges,
       freeze: { xSplit: 0, ySplit: 2, topLeftCell: 'A3' },
       showGridLines: false
     });
 
     const xlsxBytes = buildXlsxBytes([
       { name: 'Resumen', xml: sheet1 },
-      { name: 'Jugadores', xml: sheet2 },
-      { name: 'Partidos', xml: sheet3 }
+      { name: 'Análisis y Cohesión', xml: sheet2 },
+      { name: 'Jugadores', xml: sheet3 },
+      { name: 'Partidos', xml: sheet4 }
     ]);
 
     const safeTeam = (settings.teamName || 'equipo').replace(/\s+/g, '_');
@@ -4159,7 +4779,7 @@
         </div>
       `,
       pdfDesc: 'Documento A4 con balance global y tabla por jugador',
-      excelDesc: 'Libro editable con 3 hojas: Resumen, Jugadores y Partidos',
+      excelDesc: 'Libro editable con 4 hojas: Resumen, Análisis y Cohesión, Jugadores y Partidos',
       pdfToast: 'Informe de temporada PDF descargado',
       excelToast: 'Informe de temporada Excel (.xlsx) descargado',
       onPdf: () => downloadSeasonPDF(dataset, matches),

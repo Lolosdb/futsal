@@ -1,4 +1,4 @@
-const CACHE_NAME = 'futsal-live-v147';
+const CACHE_NAME = 'futsal-live-v148';
 const NETWORK_TIMEOUT_MS = 1800;
 const ASSETS = [
   './',
@@ -16,7 +16,7 @@ const ASSETS = [
   './js/export.js?v=2',
   './js/timer.js',
   './js/state.js?v=46',
-  './js/report.js?v=28',
+  './js/report.js?v=29',
   './js/ui-kit.js?v=10',
   './js/ui-squad.js?v=34',
   './js/ui-matches.js?v=38',
