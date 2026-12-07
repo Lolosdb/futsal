@@ -1,4 +1,4 @@
-const CACHE_NAME = 'futsal-live-v137';
+const CACHE_NAME = 'futsal-live-v147';
 const NETWORK_TIMEOUT_MS = 1800;
 const ASSETS = [
   './',
@@ -11,18 +11,18 @@ const ASSETS = [
   './assets/icons/apple-touch-icon.png?v=4',
   './css/tokens.css?v=4',
   './css/layout.css?v=46',
-  './css/components.css?v=109',
+  './css/components.css?v=112',
   './js/db.js?v=2',
   './js/export.js?v=2',
   './js/timer.js',
   './js/state.js?v=46',
-  './js/report.js?v=20',
+  './js/report.js?v=28',
   './js/ui-kit.js?v=10',
   './js/ui-squad.js?v=34',
   './js/ui-matches.js?v=38',
   './js/ui-live.js?v=71',
   './js/ui-timeline.js?v=12',
-  './js/ui-stats.js?v=23',
+  './js/ui-stats.js?v=24',
   './js/app.js?v=18'
 ];
 

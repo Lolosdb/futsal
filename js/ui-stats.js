@@ -35,6 +35,15 @@
     if (kind === 'pass') {
       return `<svg ${attrs}><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>`;
     }
+    if (kind === 'shot') {
+      return `<svg ${attrs}><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="3" x2="12" y2="8"></line><line x1="12" y1="16" x2="12" y2="21"></line><line x1="3" y1="12" x2="8" y2="12"></line><line x1="16" y1="12" x2="21" y2="12"></line></svg>`;
+    }
+    if (kind === 'dribble') {
+      return `<svg ${attrs}><polyline points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polyline></svg>`;
+    }
+    if (kind === 'plusminus') {
+      return `<svg ${attrs}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>`;
+    }
     return '';
   }
 
@@ -410,112 +419,984 @@
     });
   }
 
-  function pickLeader(rows, metricFn, tieBreakerFn) {
-    let best = null;
-    let bestVal = 0;
-    let bestTie = -Infinity;
-    rows.forEach((r) => {
-      if (r.player.deleted) return;
-      const val = metricFn(r);
-      const tie = tieBreakerFn ? tieBreakerFn(r) : r.totalMs;
-      if (val > bestVal || (val === bestVal && val > 0 && tie > bestTie)) {
-        best = r;
-        bestVal = val;
-        bestTie = tie;
-      }
-    });
-    return bestVal > 0 ? { row: best, val: bestVal } : null;
+  function formatDisplayDate(iso) {
+    const s = String(iso || '').trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : s || '—';
   }
 
-  function buildLeadersHtml(rows) {
+  function parseHexRgb(hex) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (clean.length !== 6) return null;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if ([r, g, b].some((n) => Number.isNaN(n))) return null;
+    return [r, g, b];
+  }
+
+  function hexLuminance(hex) {
+    const rgb = parseHexRgb(hex);
+    if (!rgb) return null;
+    return (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  }
+
+  function pickAccentHex(shirt, shorts) {
+    const sLum = hexLuminance(shirt);
+    if (sLum !== null) {
+      if (sLum <= 0.85) return shirt;
+      const shLum = hexLuminance(shorts);
+      if (shLum !== null && shLum <= 0.85) return shorts;
+      return '#64748B';
+    }
+    const shLum = hexLuminance(shorts);
+    if (shLum !== null && shLum <= 0.85) return shorts;
+    return '#2563EB';
+  }
+
+  function getMatchAccentColors(settings, match) {
+    const usHex = pickAccentHex(settings && settings.shirtColor, settings && settings.shortsColor);
+    let oppHex = pickAccentHex(match && match.opponentColor, match && match.opponentShortsColor);
+    const u = parseHexRgb(usHex) || [37, 99, 235];
+    const o = parseHexRgb(oppHex) || [100, 116, 139];
+    const dist = Math.hypot((u[0] - o[0]) / 255, (u[1] - o[1]) / 255, (u[2] - o[2]) / 255) / Math.sqrt(3);
+    if (dist < 0.18) {
+      oppHex = usHex.toUpperCase() === '#64748B' ? '#DC2626' : '#64748B';
+    }
+    return { usHex, oppHex };
+  }
+
+  function computeFallbackEfficiency(team) {
+    const passTot = team.passesOk + team.passesFail;
+    const shotTot = team.shotsOn + team.shotsOff;
+    const saveTot = team.saves + team.goalsAgainst;
+    return {
+      passPct: passTot > 0 ? `${pctNum(team.passesOk, passTot)}%` : '—',
+      shotsOnPct: shotTot > 0 ? `${pctNum(team.shotsOn, shotTot)}%` : '—',
+      conversion: shotTot > 0 ? `${pctNum(team.goalsFor, shotTot)}%` : '—',
+      shotsPerGoal: team.goalsFor > 0 ? (shotTot / team.goalsFor).toFixed(1) : '—',
+      savePct: saveTot > 0 ? `${pctNum(team.saves, saveTot)}%` : '—',
+      recVsTurn: `${team.recoveries} / ${team.turnovers}`
+    };
+  }
+
+  function getLeaderMeta(title) {
+    const map = {
+      'Más goles': { icon: 'goal', accent: 'is-blue' },
+      'Más asistencias': { icon: 'assist', accent: 'is-green' },
+      'Más pases buenos': { icon: 'pass', accent: 'is-teal' },
+      'Más recuperaciones': { icon: 'shield', accent: 'is-violet' },
+      'Más tiros': { icon: 'shot', accent: 'is-blue' },
+      'Más minutos': { icon: 'clock', accent: 'is-slate' },
+      'Más regates': { icon: 'dribble', accent: 'is-amber' },
+      'Mejor +/-': { icon: 'plusminus', accent: 'is-green' },
+      'Más paradas': { icon: 'shield', accent: 'is-violet' }
+    };
+    return map[title] || { icon: 'chart', accent: 'is-slate' };
+  }
+
+  function enrichLeadersList(leaders, rows, isSeason) {
+    const list = Array.isArray(leaders) ? leaders.map((it) => ({ ...it })) : [];
+    if (!isSeason && !list.some((it) => it.title === 'Más minutos')) {
+      let maxMs = 0;
+      let winners = [];
+      (rows || []).forEach((r) => {
+        if (r.player.deleted || r.player.active === false) return;
+        if (r.totalMs > maxMs) {
+          maxMs = r.totalMs;
+          winners = [r];
+        } else if (r.totalMs === maxMs && maxMs > 0) {
+          winners.push(r);
+        }
+      });
+      if (winners.length > 0 && maxMs > 0) {
+        const names = winners.map((r) => `${r.player.number} ${r.player.name}`);
+        const playersText =
+          names.length <= 2 ? names.join(' / ') : `${names[0]} / ${names[1]} y ${names.length - 2} más`;
+        const minEntry = {
+          title: 'Más minutos',
+          players: playersText,
+          playerIds: winners.map((r) => r.player.id),
+          value: global.FutsalTimer.formatElapsedClock(maxMs)
+        };
+        const shotsIdx = list.findIndex((it) => it.title === 'Más tiros');
+        if (shotsIdx >= 0) {
+          list.splice(shotsIdx + 1, 0, minEntry);
+        } else {
+          list.push(minEntry);
+        }
+      }
+    }
+    return list;
+  }
+
+  function renderLeadersSectionHtml(leaders, rows, isSeason) {
     const { escapeHtml, renderJerseySVG } = global.FutsalUIKit;
+    const kitOpts = global.FutsalUIKit.getKitJerseyOptions(global.FutsalState.state.settings);
+    const rowsById = {};
+    (rows || []).forEach((r) => {
+      if (r && r.player && r.player.id) rowsById[r.player.id] = r;
+    });
 
-    const topScorer = pickLeader(rows, (r) => r.goals, (r) => r.assists);
-    const topAssist = pickLeader(rows, (r) => r.assists, (r) => r.goals);
-    const topMinutes = pickLeader(rows, (r) => r.totalMs, (r) => r.matchesPlayed);
-    const topDefense =
-      pickLeader(rows, (r) => r.recoveries, (r) => r.totalMs) ||
-      pickLeader(rows, (r) => r.passesOk, (r) => pctNum(r.passesOk, r.passesOk + r.passesFail));
+    const items = enrichLeadersList(leaders, rows, isSeason);
+    const title = isSeason ? 'Destacados de Temporada' : 'Destacados del Partido';
+    const subtitle = isSeason
+      ? 'Líderes acumulados en cada categoría · Pulsa una tarjeta con un jugador único para abrir su ficha'
+      : 'Líderes individuales del partido · Pulsa una tarjeta con un jugador único para abrir su ficha';
 
-    const fourthLabel =
-      topDefense && topDefense.row.recoveries > 0 ? 'Más recuperaciones' : 'Más pases OK';
-    const fourthIcon = topDefense && topDefense.row.recoveries > 0 ? 'shield' : 'pass';
-    const fourthVal =
-      topDefense && topDefense.row.recoveries > 0
-        ? `${topDefense.row.recoveries} rec.`
-        : topDefense
-        ? `${topDefense.row.passesOk} OK`
-        : '—';
+    return `
+      <div class="card stats-section-card stats-leaders-section">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">${title}</h3>
+            <div class="card-subtitle">${subtitle}</div>
+          </div>
+        </div>
+        ${
+          items.length === 0
+            ? `<div class="stats-empty-note">Sin datos destacados registrados todavía.</div>`
+            : `<div class="stats-leaders-grid-all">
+                ${items
+                  .map((item) => {
+                    const meta = getLeaderMeta(item.title);
+                    const ids = Array.isArray(item.playerIds) ? item.playerIds : [];
+                    const singleId = ids.length === 1 ? ids[0] : null;
+                    const singleRow = singleId ? rowsById[singleId] : null;
+                    const pl = singleRow ? singleRow.player : null;
+                    const clickable = Boolean(pl && !pl.deleted);
+                    const isGk = pl ? getPosKey(pl.position) === 'gk' : false;
+                    const tag = clickable ? 'button' : 'div';
+                    const attrs = clickable ? `type="button" data-open-stats-player="${pl.id}"` : '';
+                    const isTie = ids.length > 1;
+                    return `
+                      <${tag} class="stats-leader-card ${clickable ? 'is-clickable' : ''}" ${attrs}>
+                        <div class="stats-leader-head">
+                          <span class="stats-leader-badge ${meta.accent}">${getStatsIconSvg(meta.icon)}</span>
+                          <span class="stats-leader-title">${escapeHtml(item.title)}</span>
+                          ${isTie ? '<span class="stats-leader-tie-chip">Empate</span>' : ''}
+                        </div>
+                        <div class="stats-leader-body">
+                          ${
+                            pl
+                              ? `<span class="stats-leader-jersey">
+                                  ${renderJerseySVG(pl.number, {
+                                    isGoalkeeper: isGk,
+                                    shirtColor: kitOpts.shirtColor,
+                                    numberColor: kitOpts.numberColor,
+                                    gkShirtColor: kitOpts.gkShirtColor,
+                                    gkNumberColor: kitOpts.gkNumberColor,
+                                    extraClass: 'jersey-svg-mini'
+                                  })}
+                                </span>`
+                              : ''
+                          }
+                          <span class="stats-leader-name" title="${escapeHtml(item.players)}">${escapeHtml(item.players)}</span>
+                          <span class="stats-leader-pill ${meta.accent}">${escapeHtml(item.value)}</span>
+                        </div>
+                      </${tag}>
+                    `;
+                  })
+                  .join('')}
+              </div>`
+        }
+        ${
+          isSeason
+            ? `<div class="stats-section-note">Totales acumulados de temporada; entre paréntesis aparece la media por partido jugado (<strong>/PJ</strong>).</div>`
+            : ''
+        }
+      </div>
+    `;
+  }
 
-    const items = [
+  function renderEfficiencyHtml(efficiency, isSeason) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const eff = efficiency || {};
+    const cards = [
       {
-        icon: 'goal',
-        title: 'Máximo goleador',
-        accent: 'is-blue',
-        leader: topScorer,
-        statText: topScorer ? `${topScorer.val} ${topScorer.val === 1 ? 'gol' : 'goles'}` : 'Sin goles'
+        label: 'Acierto de pase',
+        val: eff.passPct || '—',
+        desc: 'Porcentaje de pases completados sobre el total intentado'
       },
       {
-        icon: 'assist',
-        title: 'Máximo asistente',
-        accent: 'is-green',
-        leader: topAssist,
-        statText: topAssist ? `${topAssist.val} asist.` : 'Sin asistencias'
+        label: 'Tiros a puerta (%)',
+        val: eff.shotsOnPct || '—',
+        desc: 'Porcentaje de nuestros disparos que van entre los tres palos'
       },
       {
-        icon: 'clock',
-        title: 'Más minutos',
-        accent: 'is-slate',
-        leader: topMinutes,
-        statText: topMinutes ? global.FutsalTimer.formatElapsedClock(topMinutes.val) : '00:00'
+        label: 'Conversión (goles/tiros)',
+        val: eff.conversion || '—',
+        desc: 'Goles marcados respecto al total de tiros realizados'
       },
       {
-        icon: fourthIcon,
-        title: fourthLabel,
-        accent: 'is-violet',
-        leader: topDefense,
-        statText: topDefense ? fourthVal : 'Sin datos'
+        label: 'Tiros por gol',
+        val: eff.shotsPerGoal || '—',
+        desc: 'Media de lanzamientos necesarios para anotar un gol'
+      },
+      {
+        label: '% de paradas',
+        val: eff.savePct || '—',
+        desc: 'Paradas del portero sobre tiros recibidos a puerta'
+      },
+      {
+        label: 'Recup. / pérdidas',
+        val: eff.recVsTurn || '0 / 0',
+        desc: 'Balance entre balones recuperados y pérdidas cometidas'
       }
     ];
 
-    const kitOpts = global.FutsalUIKit.getKitJerseyOptions(global.FutsalState.state.settings);
+    return `
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">${isSeason ? 'Eficiencia Global' : 'Eficiencia del Partido'}</h3>
+            <div class="card-subtitle">Ratios de precisión, puntería, eficacia ofensiva y solvencia defensiva</div>
+          </div>
+        </div>
+        <div class="stats-eff-grid">
+          ${cards
+            .map(
+              (c) => `
+                <div class="stats-eff-card">
+                  <span class="stats-eff-label">${escapeHtml(c.label)}</span>
+                  <strong class="stats-eff-val">${escapeHtml(c.val)}</strong>
+                  <span class="stats-eff-desc">${escapeHtml(c.desc)}</span>
+                </div>
+              `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderComparisonAndContextHtml(opts) {
+    const { escapeHtml, renderJerseySVG } = global.FutsalUIKit;
+    const {
+      isSeason,
+      team,
+      settings,
+      matchForScope,
+      seasonAnalysis,
+      matchReportData
+    } = opts;
+    const teamName = settings.teamName || 'Nuestro Equipo';
+    const accents = getMatchAccentColors(settings, matchForScope);
+
+    let leftName = teamName;
+    let rightName = 'Rivales';
+    let leftColor = accents.usHex;
+    let rightColor = '#64748B';
+    let isAway = false;
+
+    if (!isSeason && matchForScope) {
+      isAway = global.FutsalState.isMatchAway(matchForScope);
+      leftName = isAway ? (matchForScope.opponentName || 'Rival') : teamName;
+      rightName = isAway ? teamName : (matchForScope.opponentName || 'Rival');
+      leftColor = isAway ? accents.oppHex : accents.usHex;
+      rightColor = isAway ? accents.usHex : accents.oppHex;
+    }
+
+    const orient = (usVal, oppVal) => (!isSeason && isAway ? { l: oppVal, r: usVal } : { l: usVal, r: oppVal });
+    const compRows = [
+      { label: 'Goles', ...orient(team.goalsFor, team.goalsAgainst), fmt: (v) => String(v) },
+      { label: 'Tiros a puerta*', ...orient(team.shotsOn, team.saves + team.goalsAgainst), fmt: (v) => String(v) },
+      { label: 'Córners', ...orient(team.cornersFor, team.cornersAgainst), fmt: (v) => String(v) },
+      {
+        label: 'Faltas cometidas',
+        ...orient(team.foulsAgainstH1 + team.foulsAgainstH2, team.foulsForH1 + team.foulsForH2),
+        fmt: (v) => String(v)
+      }
+    ];
+    if (team.possession && team.possession.totalMs > 0) {
+      const usPos = pctNum(team.possession.usMs, team.possession.totalMs);
+      const oppPos = 100 - usPos;
+      compRows.push({
+        label: isSeason ? 'Posesión media (%)' : 'Posesión (%)',
+        ...orient(usPos, oppPos),
+        fmt: (v) => `${v}%`
+      });
+    }
+
+    const compHtml = `
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">${isSeason ? 'Nosotros vs Rivales (Acumulado)' : 'Nosotros vs Rival'}</h3>
+            <div class="card-subtitle">Comparativa directa de volumen ofensivo, faltas y posesión</div>
+          </div>
+        </div>
+        <div class="stats-vs-legend">
+          <span class="stats-vs-side is-left">
+            <span class="stats-vs-swatch" style="background:${escapeHtml(leftColor)};"></span>
+            <span class="stats-vs-name">${escapeHtml(leftName)}</span>
+          </span>
+          <span class="stats-vs-side is-right">
+            <span class="stats-vs-name">${escapeHtml(rightName)}</span>
+            <span class="stats-vs-swatch" style="background:${escapeHtml(rightColor)};"></span>
+          </span>
+        </div>
+        <div class="stats-vs-rows">
+          ${compRows
+            .map((cr) => {
+              const mx = Math.max(cr.l, cr.r, 1);
+              const lPct = Math.round((cr.l / mx) * 100);
+              const rPct = Math.round((cr.r / mx) * 100);
+              return `
+                <div class="stats-vs-row">
+                  <strong class="stats-vs-val is-left">${escapeHtml(cr.fmt(cr.l))}</strong>
+                  <div class="stats-vs-bar-left">
+                    <span class="stats-vs-fill" style="width:${lPct}%; background:${escapeHtml(leftColor)};"></span>
+                  </div>
+                  <span class="stats-vs-metric">${escapeHtml(cr.label)}</span>
+                  <div class="stats-vs-bar-right">
+                    <span class="stats-vs-fill" style="width:${rPct}%; background:${escapeHtml(rightColor)};"></span>
+                  </div>
+                  <strong class="stats-vs-val is-right">${escapeHtml(cr.fmt(cr.r))}</strong>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+        <div class="stats-section-note">
+          * Tiros a puerta ${isSeason ? 'de los rivales = paradas de nuestros porteros + goles encajados.' : 'del rival = paradas de nuestro portero + goles encajados.'}
+        </div>
+      </div>
+    `;
+
+    let contextHtml = '';
+    if (isSeason) {
+      const venueSplit = (seasonAnalysis && seasonAnalysis.venueSplit) || [
+        { label: 'Local', pj: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 },
+        { label: 'Visitante', pj: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 }
+      ];
+      contextHtml = `
+        <div class="card stats-section-card">
+          <div class="stats-section-head">
+            <div>
+              <h3 class="stats-section-title">Local vs Visitante</h3>
+              <div class="card-subtitle">Rendimiento del equipo según la condición del partido</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table stats-compact-table">
+              <thead>
+                <tr>
+                  <th>Condición</th>
+                  <th class="num-cell">PJ</th>
+                  <th class="num-cell">V-E-D</th>
+                  <th class="num-cell">GF</th>
+                  <th class="num-cell">GC</th>
+                  <th class="num-cell">Dif.</th>
+                  <th class="num-cell">GF/GC part.</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${venueSplit
+                  .map((vs) => {
+                    const diff = vs.gf - vs.ga;
+                    const diffStr = vs.pj > 0 ? (diff > 0 ? `+${diff}` : String(diff)) : '—';
+                    const diffCls = vs.pj > 0 ? (diff > 0 ? 'val-pos' : diff < 0 ? 'val-neg' : '') : 'is-zero-cell';
+                    const avgStr = vs.pj > 0 ? `${(vs.gf / vs.pj).toFixed(1)} - ${(vs.ga / vs.pj).toFixed(1)}` : '—';
+                    return `
+                      <tr>
+                        <td><strong>${escapeHtml(vs.label)}</strong></td>
+                        <td class="num-cell ${vs.pj === 0 ? 'is-zero-cell' : ''}">${vs.pj}</td>
+                        <td class="num-cell ${vs.pj === 0 ? 'is-zero-cell' : ''}">${vs.w}-${vs.d}-${vs.l}</td>
+                        <td class="num-cell ${vs.pj === 0 ? 'is-zero-cell' : ''}">${vs.gf}</td>
+                        <td class="num-cell ${vs.pj === 0 ? 'is-zero-cell' : ''}">${vs.ga}</td>
+                        <td class="num-cell ${diffCls}"><strong>${diffStr}</strong></td>
+                        <td class="num-cell ${vs.pj === 0 ? 'is-zero-cell' : ''}">${avgStr}</td>
+                      </tr>
+                    `;
+                  })
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="stats-section-note">Desglose de resultados y goles acumulados jugando en casa frente a visitante.</div>
+        </div>
+      `;
+    } else {
+      const kitOpts = global.FutsalUIKit.getKitJerseyOptions(settings);
+      const events = matchForScope ? global.FutsalState.getMatchEvents(matchForScope.id) : [];
+      const goalEvents = events
+        .filter((ev) => ev.type === 'goal')
+        .slice()
+        .sort((a, b) => {
+          if (a.half !== b.half) return a.half - b.half;
+          if (a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
+          return (a.createdAt || 0) - (b.createdAt || 0);
+        });
+
+      const scorersHtml =
+        goalEvents.length === 0
+          ? `<div class="stats-empty-note">Sin goles anotados en este partido.</div>`
+          : `<div class="stats-scorers-list">
+              ${goalEvents
+                .map((ev) => {
+                  const scorer = ev.playerId ? global.FutsalState.getPlayerById(ev.playerId) : null;
+                  const assist = ev.assistPlayerId ? global.FutsalState.getPlayerById(ev.assistPlayerId) : null;
+                  const dorsal = scorer ? scorer.number : '?';
+                  const sName = scorer ? scorer.name : 'Jugador eliminado';
+                  const isGk = scorer ? getPosKey(scorer.position) === 'gk' : false;
+                  const min = Math.floor((ev.elapsedSec || 0) / 60);
+                  const halfLabel = ev.half === 2 ? '2.ª' : '1.ª';
+                  const assistTxt = assist
+                    ? `Asist. ${assist.number} ${assist.name}`
+                    : ev.assistPlayerId
+                    ? 'Asist. jugador eliminado'
+                    : 'Sin asistencia';
+                  const clickable = Boolean(scorer && !scorer.deleted);
+                  const tag = clickable ? 'button' : 'div';
+                  const attrs = clickable ? `type="button" data-open-stats-player="${scorer.id}"` : '';
+                  return `
+                    <${tag} class="stats-scorer-chip ${clickable ? 'is-clickable' : ''}" ${attrs}>
+                      <span class="stats-scorer-jersey">
+                        ${renderJerseySVG(dorsal, {
+                          isGoalkeeper: isGk,
+                          shirtColor: kitOpts.shirtColor,
+                          numberColor: kitOpts.numberColor,
+                          gkShirtColor: kitOpts.gkShirtColor,
+                          gkNumberColor: kitOpts.gkNumberColor,
+                          extraClass: 'jersey-svg-mini'
+                        })}
+                      </span>
+                      <span class="stats-scorer-info">
+                        <span class="stats-scorer-name">${escapeHtml(sName)}</span>
+                        <span class="stats-scorer-sub">${escapeHtml(assistTxt)}</span>
+                      </span>
+                      <span class="stats-scorer-time">${halfLabel} · ${min}'</span>
+                    </${tag}>
+                  `;
+                })
+                .join('')}
+            </div>`;
+
+      contextHtml = `
+        <div class="card stats-section-card">
+          <div class="stats-section-head">
+            <div>
+              <h3 class="stats-section-title">Goleadores</h3>
+              <div class="card-subtitle">Detalle de cada gol a favor con dorsal, parte, minuto y asistente</div>
+            </div>
+            ${
+              goalEvents.length > 0
+                ? `<span class="stats-kpi-chip">${goalEvents.length} ${goalEvents.length === 1 ? 'gol' : 'goles'}</span>`
+                : ''
+            }
+          </div>
+          ${scorersHtml}
+          ${
+            matchReportData && matchReportData.match && String(matchReportData.match.notes || '').trim()
+              ? `<div class="stats-section-note"><strong>Notas:</strong> ${escapeHtml(String(matchReportData.match.notes).trim())}</div>`
+              : `<div class="stats-section-note">Pulsa sobre un goleador para abrir su ficha individual.</div>`
+          }
+        </div>
+      `;
+    }
+
+    return `<div class="stats-dual-grid">${compHtml}${contextHtml}</div>`;
+  }
+
+  function renderBucketsHeatmapHtml(buckets, isSeason) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const list = Array.isArray(buckets) ? buckets : [];
+    const metrics = [
+      { key: 'gf', label: 'Goles a favor', tone: 'green' },
+      { key: 'ga', label: 'Goles en contra', tone: 'red' },
+      { key: 'shots', label: 'Tiros nuestros', tone: 'green' },
+      { key: 'oppShotsOn', label: 'Tiros rival a puerta', tone: 'red' },
+      { key: 'rec', label: 'Recuperaciones', tone: 'green' },
+      { key: 'foulsC', label: 'Faltas cometidas', tone: 'red' },
+      { key: 'foulsR', label: 'Faltas recibidas', tone: 'green' }
+    ];
+
+    const h2Idx = list.findIndex((b, idx) => idx > 0 && b.half === 2 && list[idx - 1].half === 1);
+    const noteText = isSeason
+      ? 'Suma de acciones en tramos de 5 minutos a lo largo de la temporada (verde: ataque, recuperaciones y faltas recibidas; rojo: goles/tiros rivales y faltas cometidas).'
+      : 'Distribución de acciones por tramos de 5 minutos (verde: ataque, recuperaciones y faltas recibidas; rojo: goles/tiros rivales y faltas cometidas).';
 
     return `
-      <div class="stats-leaders-grid">
-        ${items
-          .map((item) => {
-            const pl = item.leader ? item.leader.row.player : null;
-            const isGk = pl ? getPosKey(pl.position) === 'gk' : false;
-            const tag = pl && !pl.deleted ? 'button' : 'div';
-            const attrs = pl && !pl.deleted ? `type="button" data-open-stats-player="${pl.id}"` : '';
-            return `
-              <${tag} class="stats-leader-card ${pl && !pl.deleted ? 'is-clickable' : ''}" ${attrs}>
-                <div class="stats-leader-head">
-                  <span class="stats-leader-badge ${item.accent}">${getStatsIconSvg(item.icon)}</span>
-                  <span class="stats-leader-title">${item.title}</span>
-                </div>
-                <div class="stats-leader-body">
-                  ${
-                    pl
-                      ? `<span class="stats-leader-jersey">
-                          ${renderJerseySVG(pl.number, {
-                            isGoalkeeper: isGk,
-                            shirtColor: kitOpts.shirtColor,
-                            numberColor: kitOpts.numberColor,
-                            gkShirtColor: kitOpts.gkShirtColor,
-                            gkNumberColor: kitOpts.gkNumberColor,
-                            extraClass: 'jersey-svg-mini'
-                          })}
-                        </span>
-                        <span class="stats-leader-name">${escapeHtml(pl.name)}</span>
-                        <span class="stats-leader-pill ${item.accent}">${item.statText}</span>`
-                      : `<span class="stats-leader-empty">${item.statText}</span>`
-                  }
-                </div>
-              </${tag}>
-            `;
-          })
-          .join('')}
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">${isSeason ? 'Tramos de 5 minutos · Acumulado de temporada' : 'Tramos de 5 minutos'}</h3>
+            <div class="card-subtitle">Mapa de calor por intensidad en cada franja del partido</div>
+          </div>
+        </div>
+        ${
+          list.length === 0
+            ? `<div class="stats-empty-note">Sin tramos disponibles.</div>`
+            : `<div class="table-wrap">
+                <table class="data-table stats-buckets-table">
+                  <thead>
+                    <tr>
+                      <th class="stats-bucket-metric-col">Métrica</th>
+                      ${list
+                        .map(
+                          (b, idx) =>
+                            `<th class="num-cell stats-bucket-col ${idx === h2Idx ? 'is-half-split' : ''}">${escapeHtml(b.label)}</th>`
+                        )
+                        .join('')}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${metrics
+                      .map((m) => {
+                        const rowMax = Math.max(1, ...list.map((b) => Number(b[m.key]) || 0));
+                        return `
+                          <tr>
+                            <td class="stats-bucket-metric-col"><strong>${escapeHtml(m.label)}</strong></td>
+                            ${list
+                              .map((b, idx) => {
+                                const val = Number(b[m.key]) || 0;
+                                const splitCls = idx === h2Idx ? 'is-half-split' : '';
+                                if (val <= 0) {
+                                  return `<td class="num-cell stats-bucket-cell is-zero-cell ${splitCls}">0</td>`;
+                                }
+                                const alpha = (0.14 + 0.44 * (val / rowMax)).toFixed(2);
+                                const bg =
+                                  m.tone === 'green'
+                                    ? `rgba(22, 163, 74, ${alpha})`
+                                    : `rgba(220, 38, 38, ${alpha})`;
+                                return `<td class="num-cell stats-bucket-cell is-hot ${splitCls}" style="background:${bg};"><strong>${val}</strong></td>`;
+                              })
+                              .join('')}
+                          </tr>
+                        `;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>`
+        }
+        <div class="stats-section-note">${noteText}</div>
+      </div>
+    `;
+  }
+
+  function renderMatchTimelineHtml(analysis, accents, settings) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const halves = (analysis && analysis.halves) || [1];
+    const halfLenSec = Math.max(60, Number(analysis && analysis.halfLenSec) || 1500);
+    const durationMin = Math.max(5, Math.round(halfLenSec / 60));
+    const marks = (analysis && analysis.timelineMarks) || [];
+    const usColor = accents.usHex;
+    const oppColor = accents.oppHex;
+
+    const svgW = 500;
+    const svgH = 134;
+    const plotX = 58;
+    const plotW = 426;
+    const axisY = 70;
+
+    const renderHalfSvg = (halfNum) => {
+      const hMarks = marks.filter((mk) => mk.half === halfNum && mk.kind !== 'timeout');
+      const gridLines = [];
+      for (let mMark = 0; mMark <= durationMin; mMark += 5) {
+        const gx = (plotX + (mMark / durationMin) * plotW).toFixed(1);
+        gridLines.push(
+          `<line x1="${gx}" y1="24" x2="${gx}" y2="120" stroke="#E2E8F0" stroke-width="1"/>` +
+            `<text x="${gx}" y="17" text-anchor="middle" fill="#64748B" font-size="10" font-weight="700" font-family="var(--font-mono)">${mMark}'</text>`
+        );
+      }
+
+      const nonGoalEls = [];
+      const goalEls = [];
+      hMarks.forEach((mk) => {
+        const ratio = Math.max(0, Math.min(1, (Number(mk.sec) || 0) / halfLenSec));
+        const mx = (plotX + ratio * plotW).toFixed(1);
+        const minTxt = `${Math.floor((mk.sec || 0) / 60)}'`;
+
+        if (mk.kind === 'shot_off') {
+          nonGoalEls.push(
+            `<line x1="${mx}" y1="${axisY - 2}" x2="${mx}" y2="${axisY - 11}" stroke="#94A3B8" stroke-width="2.2" stroke-linecap="round"><title>Tiro fuera (${minTxt})</title></line>`
+          );
+        } else if (mk.kind === 'shot_on') {
+          nonGoalEls.push(
+            `<line x1="${mx}" y1="${axisY - 2}" x2="${mx}" y2="${axisY - 16}" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round"><title>Tiro a puerta (${minTxt})</title></line>`
+          );
+        } else if (mk.kind === 'save') {
+          const x = Number(mx);
+          const cy = axisY + 13;
+          const pts = `${(x - 4.8).toFixed(1)},${(cy - 4.6).toFixed(1)} ${(x + 4.8).toFixed(1)},${(cy - 4.6).toFixed(1)} ${(x + 4.8).toFixed(1)},${(cy + 0.2).toFixed(1)} ${x.toFixed(1)},${(cy + 5.1).toFixed(1)} ${(x - 4.8).toFixed(1)},${(cy + 0.2).toFixed(1)}`;
+          nonGoalEls.push(
+            `<polygon points="${pts}" fill="#7C3AED" stroke="#0F172A" stroke-width="0.9" stroke-linejoin="round"><title>Parada (${minTxt})</title></polygon>`
+          );
+        } else if (mk.kind === 'foul_us') {
+          nonGoalEls.push(
+            `<circle cx="${mx}" cy="${axisY - 20}" r="2.9" fill="#F59E0B"><title>Falta nuestra (${minTxt})</title></circle>`
+          );
+        } else if (mk.kind === 'foul_opp') {
+          nonGoalEls.push(
+            `<circle cx="${mx}" cy="${axisY + 23}" r="2.9" fill="#F59E0B"><title>Falta del rival (${minTxt})</title></circle>`
+          );
+        } else if (mk.kind === 'card_yellow') {
+          const x = Number(mx) - 3;
+          nonGoalEls.push(
+            `<rect x="${x.toFixed(1)}" y="${axisY - 35}" width="6" height="9" rx="1" fill="#FACC15" stroke="#0F172A" stroke-width="0.9"><title>Tarjeta amarilla (${minTxt})</title></rect>`
+          );
+        } else if (mk.kind === 'card_red') {
+          const x = Number(mx) - 3;
+          nonGoalEls.push(
+            `<rect x="${x.toFixed(1)}" y="${axisY - 35}" width="6" height="9" rx="1" fill="#DC2626" stroke="#0F172A" stroke-width="0.9"><title>Tarjeta roja (${minTxt})</title></rect>`
+          );
+        } else if (mk.kind === 'fifth_foul') {
+          const anchorEnd = ratio > 0.88;
+          const lblX = (Number(mx) + (anchorEnd ? -4 : 3)).toFixed(1);
+          const anchorAttr = anchorEnd ? 'text-anchor="end"' : '';
+          if (mk.side === 'us') {
+            nonGoalEls.push(
+              `<line x1="${mx}" y1="${axisY - 42}" x2="${mx}" y2="${axisY}" stroke="#D97706" stroke-width="1.5" stroke-dasharray="3 2"/>` +
+                `<text x="${lblX}" y="${axisY - 35}" ${anchorAttr} fill="#B45309" font-size="9" font-weight="800">5.ª F</text>`
+            );
+          } else {
+            nonGoalEls.push(
+              `<line x1="${mx}" y1="${axisY}" x2="${mx}" y2="${axisY + 44}" stroke="#D97706" stroke-width="1.5" stroke-dasharray="3 2"/>` +
+                `<text x="${lblX}" y="${axisY + 44}" ${anchorAttr} fill="#B45309" font-size="9" font-weight="800">5.ª F</text>`
+            );
+          }
+        } else if (mk.kind === 'goal') {
+          const lbl = mk.label ? escapeHtml(mk.label) : '';
+          goalEls.push(
+            `<g>` +
+              `<circle cx="${mx}" cy="${axisY - 31}" r="7.5" fill="#16A34A" stroke="#0F172A" stroke-width="1.1"><title>Gol ${lbl ? '#' + lbl : ''} (${minTxt})</title></circle>` +
+              (lbl
+                ? `<text x="${mx}" y="${axisY - 28.3}" text-anchor="middle" fill="#FFFFFF" font-size="7.8" font-weight="900" font-family="var(--font-sans)">${lbl}</text>`
+                : '') +
+            `</g>`
+          );
+        } else if (mk.kind === 'goal_conceded') {
+          goalEls.push(
+            `<circle cx="${mx}" cy="${axisY + 34}" r="6.5" fill="#DC2626" stroke="#0F172A" stroke-width="1.1"><title>Gol encajado (${minTxt})</title></circle>`
+          );
+        }
+      });
+
+      return `
+        <div class="stats-tl-half-box">
+          <div class="stats-tl-half-title">${halfNum}.ª PARTE</div>
+          <svg class="stats-tl-svg" viewBox="0 0 ${svgW} ${svgH}" role="img" aria-label="Línea de tiempo ${halfNum}.ª parte">
+            <text x="4" y="48" fill="#0F172A" font-size="10.5" font-weight="800">Nosotros</text>
+            <rect x="4" y="53" width="38" height="3.5" rx="1.5" fill="${escapeHtml(usColor)}"/>
+            <text x="4" y="96" fill="#0F172A" font-size="10.5" font-weight="800">Rival</text>
+            <rect x="4" y="101" width="38" height="3.5" rx="1.5" fill="${escapeHtml(oppColor)}"/>
+            ${gridLines.join('')}
+            <line x1="${plotX}" y1="${axisY}" x2="${plotX + plotW}" y2="${axisY}" stroke="#0F172A" stroke-width="1.6"/>
+            ${nonGoalEls.join('')}
+            ${goalEls.join('')}
+          </svg>
+        </div>
+      `;
+    };
+
+    const legendItems = [
+      {
+        label: 'Gol',
+        svg: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="#16A34A" stroke="#0F172A" stroke-width="1"/></svg>'
+      },
+      {
+        label: 'Gol encajado',
+        svg: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="#DC2626" stroke="#0F172A" stroke-width="1"/></svg>'
+      },
+      {
+        label: 'Tiro a puerta',
+        svg: '<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><line x1="4" y1="2" x2="4" y2="12" stroke="#2563EB" stroke-width="2.6" stroke-linecap="round"/></svg>'
+      },
+      {
+        label: 'Tiro fuera',
+        svg: '<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><line x1="4" y1="3" x2="4" y2="11.5" stroke="#94A3B8" stroke-width="2.2" stroke-linecap="round"/></svg>'
+      },
+      {
+        label: 'Parada',
+        svg: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><polygon points="2.2,2.4 11.8,2.4 11.8,7.2 7,12.1 2.2,7.2" fill="#7C3AED" stroke="#0F172A" stroke-width="1" stroke-linejoin="round"/></svg>'
+      },
+      {
+        label: 'Falta',
+        svg: '<svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><circle cx="5" cy="7" r="3" fill="#F59E0B"/></svg>'
+      },
+      {
+        label: '5.ª falta',
+        svg: '<svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><line x1="3" y1="1.5" x2="3" y2="12.5" stroke="#D97706" stroke-width="1.5" stroke-dasharray="2.5 1.8"/><text x="6.5" y="10" fill="#B45309" font-size="8" font-weight="800">5.ª F</text></svg>'
+      },
+      {
+        label: 'Tarjeta amarilla',
+        svg: '<svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><rect x="2" y="2.5" width="6" height="9" rx="1" fill="#FACC15" stroke="#0F172A" stroke-width="0.9"/></svg>'
+      },
+      {
+        label: 'Tarjeta roja',
+        svg: '<svg width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><rect x="2" y="2.5" width="6" height="9" rx="1" fill="#DC2626" stroke="#0F172A" stroke-width="0.9"/></svg>'
+      }
+    ];
+
+    return `
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">Línea de Tiempo</h3>
+            <div class="card-subtitle">Cronología visual de goles, tiros, paradas, faltas y tarjetas por parte (${escapeHtml(settings.teamName || 'Nosotros')} arriba · Rival abajo)</div>
+          </div>
+        </div>
+        <div class="stats-tl-halves-grid ${halves.length === 1 ? 'is-single-half' : ''}">
+          ${halves.map((h) => renderHalfSvg(h)).join('')}
+        </div>
+        <div class="stats-tl-legend">
+          ${legendItems
+            .map(
+              (it) => `<span class="stats-tl-legend-item">${it.svg}<span>${escapeHtml(it.label)}</span></span>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRotationsHtml(analysis, matchRows, usHex) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const halves = (analysis && analysis.halves) || [1];
+    const halfLenSec = Math.max(60, Number(analysis && analysis.halfLenSec) || 1500);
+    const durationMin = Math.max(5, Math.round(halfLenSec / 60));
+    const intervalsByPlayer = (analysis && analysis.intervalsByPlayer) || {};
+    const marks = (analysis && analysis.timelineMarks) || [];
+    const goalLines = marks.filter((mk) => mk.kind === 'goal' || mk.kind === 'goal_conceded');
+
+    const rotRows = (matchRows || []).filter(
+      (r) => (intervalsByPlayer[r.player.id] && intervalsByPlayer[r.player.id].length > 0) || r.totalMs > 0
+    );
+
+    const gridTicks = [];
+    for (let mMark = 5; mMark < durationMin; mMark += 5) {
+      gridTicks.push(((mMark / durationMin) * 100).toFixed(2));
+    }
+
+    return `
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">Minutos y Rotaciones</h3>
+            <div class="card-subtitle">Tramos continuos de cada jugador en pista por parte</div>
+          </div>
+        </div>
+        ${
+          rotRows.length === 0
+            ? `<div class="stats-empty-note">Sin minutos ni rotaciones registrados en este partido.</div>`
+            : `<div class="table-wrap">
+                <table class="data-table stats-rot-table">
+                  <thead>
+                    <tr>
+                      <th class="stats-rot-player-col">Jugador</th>
+                      ${halves.map((h) => `<th class="stats-rot-track-col">${h}.ª Parte</th>`).join('')}
+                      <th class="num-cell stats-rot-min-col">Min.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${rotRows
+                      .map((r) => {
+                        const pIntervals = intervalsByPlayer[r.player.id] || [];
+                        return `
+                          <tr>
+                            <td class="stats-rot-player-col">
+                              <span class="stats-rot-dorsal">${escapeHtml(r.player.number)}</span>
+                              <span class="stats-rot-name">${escapeHtml(r.player.name)}</span>
+                            </td>
+                            ${halves
+                              .map((h) => {
+                                const hIvs = pIntervals.filter((iv) => iv.half === h);
+                                const hGoals = goalLines.filter((gl) => gl.half === h);
+                                return `
+                                  <td class="stats-rot-track-col">
+                                    <div class="stats-rot-track">
+                                      ${gridTicks
+                                        .map((pctPos) => `<span class="stats-rot-gridline" style="left:${pctPos}%;"></span>`)
+                                        .join('')}
+                                      ${hIvs
+                                        .map((iv) => {
+                                          const left = ((iv.start / halfLenSec) * 100).toFixed(2);
+                                          const width = Math.max(1.2, ((iv.end - iv.start) / halfLenSec) * 100).toFixed(2);
+                                          return `<span class="stats-rot-bar" style="left:${left}%; width:${width}%; background:${escapeHtml(usHex)};"></span>`;
+                                        })
+                                        .join('')}
+                                      ${hGoals
+                                        .map((gl) => {
+                                          const left = ((gl.sec / halfLenSec) * 100).toFixed(2);
+                                          const cls = gl.kind === 'goal' ? 'is-goal-for' : 'is-goal-against';
+                                          return `<span class="stats-rot-goal-line ${cls}" style="left:${left}%;" title="${gl.kind === 'goal' ? 'Gol a favor' : 'Gol en contra'} (${Math.floor((gl.sec || 0) / 60)}')"></span>`;
+                                        })
+                                        .join('')}
+                                    </div>
+                                  </td>
+                                `;
+                              })
+                              .join('')}
+                            <td class="num-cell stats-rot-min-col"><strong>${global.FutsalTimer.formatElapsedClock(r.totalMs)}</strong></td>
+                          </tr>
+                        `;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>`
+        }
+        <div class="stats-rot-foot">
+          <span class="stats-section-note">Tramos reconstruidos a partir de las sustituciones registradas; los minutos de la derecha son los cronometrados en directo.</span>
+          <span class="stats-rot-legend">
+            <strong>Líneas verticales:</strong>
+            <span class="stats-rot-leg-item"><span class="stats-rot-leg-line is-goal-for"></span>Gol a favor</span>
+            <span class="stats-rot-leg-item"><span class="stats-rot-leg-line is-goal-against"></span>Gol en contra</span>
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderCombosHtml(quintets, pairs, isSeason) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const renderComboCard = (title, colLabel, timeLabel, items, noteText) => `
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <h3 class="stats-section-title">${title}</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table stats-compact-table stats-combo-table">
+            <thead>
+              <tr>
+                <th>${colLabel}</th>
+                <th class="num-cell">${timeLabel}</th>
+                <th class="num-cell">GF</th>
+                <th class="num-cell">GC</th>
+                <th class="num-cell">+/-</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${
+                !items || items.length === 0
+                  ? `<tr><td colspan="5" class="stats-empty-cell">Sin datos suficientes (mín. 30 s en pista)</td></tr>`
+                  : items
+                      .map((it) => {
+                        const pmStr = it.pm > 0 ? `+${it.pm}` : String(it.pm);
+                        const pmCls = it.pm > 0 ? 'val-pos' : it.pm < 0 ? 'val-neg' : 'is-zero-cell';
+                        return `
+                          <tr>
+                            <td class="stats-combo-names">${escapeHtml(it.label)}</td>
+                            <td class="num-cell"><strong>${global.FutsalTimer.formatElapsedClock((it.sec || 0) * 1000)}</strong></td>
+                            <td class="num-cell ${it.gf === 0 ? 'is-zero-cell' : ''}">${it.gf}</td>
+                            <td class="num-cell ${it.ga === 0 ? 'is-zero-cell' : ''}">${it.ga}</td>
+                            <td class="num-cell ${pmCls}"><strong>${pmStr}</strong></td>
+                          </tr>
+                        `;
+                      })
+                      .join('')
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="stats-section-note">${noteText}</div>
+      </div>
+    `;
+
+    const qNote = isSeason
+      ? 'Combinaciones de 5 jugadores que más tiempo han coincidido en pista a lo largo de los partidos disputados con registro (mín. 30 s). Min: tiempo juntos · GF/GC: goles a favor y en contra · +/-: balance.'
+      : 'Combinaciones de 5 jugadores que más tiempo han coincidido en pista (mín. 30 s). Min: tiempo juntos · GF/GC: goles a favor y en contra · +/-: balance.';
+    const pNote = isSeason
+      ? 'Parejas de jugadores de pista (sin portero) que más tiempo han compartido juntas en todos los partidos con registro de tiempo (mín. 30 s). Min juntos: tiempo compartido · GF/GC y +/-: goles con ambos en pista.'
+      : 'Parejas de jugadores de pista (sin portero) que más tiempo han compartido juntas (mín. 30 s). Min juntos: tiempo compartido · GF/GC y +/-: goles con ambos en pista.';
+
+    return `
+      <div class="stats-dual-grid">
+        ${renderComboCard(
+          isSeason ? 'Quintetos más utilizados (Temporada)' : 'Quintetos más utilizados',
+          'Quinteto',
+          'Min',
+          quintets,
+          qNote
+        )}
+        ${renderComboCard(
+          isSeason ? 'Parejas de campo (Temporada)' : 'Parejas de campo',
+          'Pareja',
+          'Min juntos',
+          pairs,
+          pNote
+        )}
+      </div>
+    `;
+  }
+
+  function renderMatchHistoryHtml(matches, team, record) {
+    const { escapeHtml } = global.FutsalUIKit;
+    const list = matches || [];
+    const played = record ? record.played : team.matches;
+    const wins = record ? record.wins : team.wins;
+    const winPct = played > 0 ? pctNum(wins, played) : 0;
+    const gfAvg = played > 0 ? (team.goalsFor / played).toFixed(1) : '0.0';
+    const gaAvg = played > 0 ? (team.goalsAgainst / played).toFixed(1) : '0.0';
+    const goalDiff = team.goalsFor - team.goalsAgainst;
+    const diffStr = goalDiff > 0 ? `+${goalDiff}` : String(goalDiff);
+
+    return `
+      <div class="card stats-section-card">
+        <div class="stats-section-head">
+          <div>
+            <h3 class="stats-section-title">Historial de Partidos</h3>
+            <div class="card-subtitle">Pulsa cualquier fila para abrir el análisis detallado de ese partido</div>
+          </div>
+          <span class="stats-kpi-chip">${list.length} ${list.length === 1 ? 'partido' : 'partidos'}</span>
+        </div>
+        ${
+          list.length === 0
+            ? `<div class="stats-empty-note">No hay partidos registrados todavía.</div>`
+            : `<div class="table-wrap">
+                <table class="data-table stats-history-table">
+                  <thead>
+                    <tr>
+                      <th>Jornada</th>
+                      <th>Fecha</th>
+                      <th>Condición</th>
+                      <th>Rival</th>
+                      <th>Estado</th>
+                      <th class="num-cell">GF</th>
+                      <th class="num-cell">GC</th>
+                      <th>Resultado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${list
+                      .map((m) => {
+                        const live = m.liveState || {};
+                        const gf = live.teamScore || 0;
+                        const ga = live.opponentScore || 0;
+                        const isFin = m.status === 'finished';
+                        const isPre = m.status === 'pre';
+                        const isAway = global.FutsalState.isMatchAway(m);
+                        const resLabel = !isFin ? '—' : gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
+                        const rowTint = !isFin ? '' : gf > ga ? 'is-win-row' : gf < ga ? 'is-loss-row' : 'is-draw-row';
+                        const resCls = !isFin ? 'is-muted' : gf > ga ? 'is-win' : gf < ga ? 'is-loss' : 'is-draw';
+                        const statusLabel = isFin ? 'Finalizado' : isPre ? 'Pendiente' : 'En curso';
+                        const statusCls = isFin ? 'is-finished' : isPre ? 'is-pre' : 'is-live';
+                        return `
+                          <tr class="stats-history-row ${rowTint}" data-open-history-match="${m.id}" tabindex="0" role="button" aria-label="Ver estadísticas de ${escapeHtml(m.title)} vs ${escapeHtml(m.opponentName || 'Rival')}">
+                            <td><strong>${escapeHtml(m.title)}</strong></td>
+                            <td class="stats-mono-cell">${escapeHtml(formatDisplayDate(m.date))}</td>
+                            <td>${isAway ? 'Visitante' : 'Local'}</td>
+                            <td>${escapeHtml(m.opponentName || 'Rival')}</td>
+                            <td><span class="stats-status-pill ${statusCls}">${statusLabel}</span></td>
+                            <td class="num-cell ${isPre ? 'is-zero-cell' : ''}">${isPre ? '—' : gf}</td>
+                            <td class="num-cell ${isPre ? 'is-zero-cell' : ''}">${isPre ? '—' : ga}</td>
+                            <td><span class="stats-res-pill ${resCls}">${resLabel}</span></td>
+                          </tr>
+                        `;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>`
+        }
+        <div class="stats-section-note">
+          ${
+            played > 0
+              ? `<strong>Resumen global (${played} PJ):</strong> ${winPct}% victorias · Media ${gfAvg} GF/partido · ${gaAvg} GC/partido · Diferencia total <strong>${diffStr}</strong>.`
+              : 'Resumen global: sin partidos disputados todavía.'
+          }
+        </div>
       </div>
     `;
   }
@@ -567,12 +1448,386 @@
     return (map[tab] || map.summary).map((k) => ALL_COLS[k]);
   }
 
+  function isRowActive(r) {
+    if (!r || !r.player) return false;
+    const p = r.player;
+    if (p.deleted || p.active === false) return false;
+    return (
+      r.matchesPlayed > 0 ||
+      r.totalMs > 0 ||
+      r.goals > 0 ||
+      r.assists > 0 ||
+      r.passesOk > 0 ||
+      r.passesFail > 0 ||
+      r.shotsOn > 0 ||
+      r.shotsOff > 0 ||
+      r.dribbleOk > 0 ||
+      r.recoveries > 0 ||
+      r.foulsCommitted > 0 ||
+      r.foulsReceived > 0 ||
+      r.yellow > 0 ||
+      r.red > 0 ||
+      r.saves > 0
+    );
+  }
+
+  function renderPlayersSectionHtml(opts) {
+    const {
+      sortedRows,
+      rows,
+      team,
+      cols,
+      playerTab,
+      sortKey,
+      sortDir,
+      kitOpts,
+      isSeason
+    } = opts;
+    const { escapeHtml, renderJerseySVG } = global.FutsalUIKit;
+
+    const sortArrow = (key) => {
+      if (sortKey !== key) return '';
+      return sortDir === 'desc' ? ' ▼' : ' ▲';
+    };
+
+    const positiveLeaderKeys = new Set([
+      ...(isSeason ? ['matchesPlayed'] : []),
+      'totalMs',
+      'plusMinus',
+      'goals',
+      'assists',
+      'passesOk',
+      'shotsOn',
+      'dribbleOk',
+      'recoveries',
+      'foulsReceived',
+      'saves'
+    ]);
+
+    const activeRows = (rows || []).filter(isRowActive);
+    const maxByKey = {};
+    cols.forEach((c) => {
+      if (!positiveLeaderKeys.has(c.key)) return;
+      let mx = -Infinity;
+      activeRows.forEach((r) => {
+        const val = Number(r[c.key] || 0);
+        if (val > mx) mx = val;
+      });
+      if (mx > 0) maxByKey[c.key] = mx;
+    });
+
+    const getHeatCls = (c, r) => {
+      if (c.key === 'passPct') {
+        const att = r.passesOk + r.passesFail;
+        if (att <= 0) return '';
+        const p = pctNum(r.passesOk, att);
+        return p >= 85 ? 'is-heat-green' : p >= 70 ? 'is-heat-amber' : 'is-heat-red';
+      }
+      if (c.key === 'shotPct') {
+        const att = r.shotsOn + r.shotsOff;
+        if (att <= 0) return '';
+        const p = pctNum(r.shotsOn, att);
+        return p >= 60 ? 'is-heat-green' : p >= 40 ? 'is-heat-amber' : 'is-heat-red';
+      }
+      return '';
+    };
+
+    const getCellCls = (c, r, text, rowActive) => {
+      const base = c.cls ? c.cls(r) : '';
+      const isLeader =
+        rowActive &&
+        maxByKey[c.key] !== undefined &&
+        Number(r[c.key] || 0) === maxByKey[c.key];
+      const heatCls = rowActive ? getHeatCls(c, r) : '';
+      if (c.key === 'cards') {
+        return [base, r.yellow > 0 || r.red > 0 ? 'val-cards-active' : 'is-zero-cell']
+          .filter(Boolean)
+          .join(' ');
+      }
+      const str = String(text);
+      const isZero = str === '0' || str === '—' || str === '00:00';
+      return [
+        base,
+        isLeader ? 'is-gold-leader' : '',
+        heatCls,
+        !isLeader && !heatCls && isZero ? 'is-zero-cell' : ''
+      ]
+        .filter(Boolean)
+        .join(' ');
+    };
+
+    const colSums = (rows || []).reduce(
+      (acc, r) => {
+        acc.subsIn += r.subsIn || 0;
+        acc.assists += r.assists || 0;
+        acc.foulsCommitted += r.foulsCommitted || 0;
+        acc.foulsReceived += r.foulsReceived || 0;
+        acc.yellow += r.yellow || 0;
+        acc.red += r.red || 0;
+        return acc;
+      },
+      { subsIn: 0, assists: 0, foulsCommitted: 0, foulsReceived: 0, yellow: 0, red: 0 }
+    );
+    const goalDiff = team.goalsFor - team.goalsAgainst;
+    const totalRow = {
+      matchesPlayed: team.matches,
+      subsIn: colSums.subsIn,
+      totalMs: 0,
+      plusMinus: goalDiff,
+      goals: team.goalsFor,
+      assists: colSums.assists,
+      passesOk: team.passesOk,
+      passesFail: team.passesFail,
+      turnovers: team.turnovers,
+      shotsOn: team.shotsOn,
+      shotsOff: team.shotsOff,
+      dribbleOk: team.dribbleOk,
+      recoveries: team.recoveries,
+      foulsCommitted: colSums.foulsCommitted,
+      foulsReceived: colSums.foulsReceived,
+      yellow: colSums.yellow,
+      red: colSums.red,
+      saves: team.saves,
+      goalsConceded: team.goalsAgainst
+    };
+    const formatTotalCell = (c) => {
+      if (c.key === 'totalMs') return '—';
+      if (c.key === 'matchesPlayed') return isSeason ? String(team.matches) : String(team.matches || 0);
+      return c.fmt(totalRow);
+    };
+
+    const glossaryItems = [
+      ['+/-', 'Balance de goles con el jugador en pista (goles a favor menos en contra mientras está en juego)'],
+      ['PJ', 'Partidos jugados'],
+      ['Camb.', 'Entradas desde el banquillo'],
+      ['Min.', 'Tiempo en pista'],
+      ['Goles', 'Goles marcados'],
+      ['Asist.', 'Asistencias'],
+      ['Pases OK', 'Pases acertados'],
+      ['P. Fall.', 'Pases fallados'],
+      ['% Pase', 'Porcentaje de acierto en el pase'],
+      ['Pérd.', 'Pérdidas de balón'],
+      ['T. Puerta', 'Tiros a puerta'],
+      ['T. Fuera', 'Tiros fuera'],
+      ['% Tiro', 'Porcentaje de tiros a puerta'],
+      ['Regates', 'Regates con éxito'],
+      ['Recup.', 'Recuperaciones'],
+      ['F. Com.', 'Faltas cometidas'],
+      ['F. Rec.', 'Faltas recibidas'],
+      ['TA/TR', 'Tarjetas amarillas / rojas'],
+      ['Paradas', 'Paradas de portero'],
+      ['Encaj.', 'Goles encajados']
+    ];
+
+    return `
+      <div class="card stats-players-card" id="stats-players-section">
+        <div class="stats-players-head">
+          <div>
+            <h3 style="margin:0;">Rendimiento por Jugador</h3>
+            <div class="card-subtitle">Toca una columna para ordenar o pulsa un jugador para abrir su ficha</div>
+          </div>
+
+          <div class="stats-cat-tabs" role="group" aria-label="Categoría de estadísticas">
+            <button type="button" class="stats-cat-btn ${playerTab === 'summary' ? 'active' : ''}" data-player-tab="summary">Resumen</button>
+            <button type="button" class="stats-cat-btn ${playerTab === 'attack' ? 'active' : ''}" data-player-tab="attack">Ataque</button>
+            <button type="button" class="stats-cat-btn ${playerTab === 'passing' ? 'active' : ''}" data-player-tab="passing">Pases</button>
+            <button type="button" class="stats-cat-btn ${playerTab === 'defense' ? 'active' : ''}" data-player-tab="defense">Defensa</button>
+            <button type="button" class="stats-cat-btn ${playerTab === 'all' ? 'active' : ''}" data-player-tab="all">Todo</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table stats-modern-table ${playerTab === 'all' ? 'is-full-table' : ''}">
+            <thead>
+              <tr>
+                <th class="sortable-th ${sortKey === 'number' ? 'is-sorted' : ''}" data-sort-col="number">Jugador${sortArrow('number')}</th>
+                ${cols
+                  .map(
+                    (c) =>
+                      `<th class="num-cell sortable-th ${sortKey === c.key ? 'is-sorted' : ''}" data-sort-col="${c.key}" title="${c.title}">${c.label}${sortArrow(c.key)}</th>`
+                  )
+                  .join('')}
+              </tr>
+            </thead>
+            <tbody>
+              ${sortedRows
+                .map((r) => {
+                  const p = r.player;
+                  const posKey = getPosKey(p.position);
+                  const isGk = posKey === 'gk';
+                  const rowActive = isRowActive(r);
+                  const clickable = !p.deleted;
+                  return `
+                    <tr class="${!rowActive ? 'row-inactive' : ''} ${clickable ? 'stats-player-row-clickable' : ''}" ${
+                      clickable ? `data-open-stats-player="${p.id}"` : ''
+                    }>
+                      <td class="stats-player-cell">
+                        <div class="stats-player-id-wrap">
+                          <span class="stats-row-jersey">
+                            ${renderJerseySVG(p.number, {
+                              isGoalkeeper: isGk,
+                              shirtColor: kitOpts.shirtColor,
+                              numberColor: kitOpts.numberColor,
+                              gkShirtColor: kitOpts.gkShirtColor,
+                              gkNumberColor: kitOpts.gkNumberColor,
+                              extraClass: 'jersey-svg-row'
+                            })}
+                          </span>
+                          <div class="stats-player-name-box">
+                            <div class="stats-player-name-line">
+                              <strong>${escapeHtml(p.name)}</strong>
+                              ${p.isCaptain ? '<span class="captain-badge" title="Capitán">C</span>' : ''}
+                              ${p.active === false ? '<small class="card-subtitle">(Baja)</small>' : ''}
+                            </div>
+                            <span class="pos-badge is-pos-${posKey} is-xs">${escapeHtml(p.position)}</span>
+                          </div>
+                        </div>
+                      </td>
+                      ${cols
+                        .map((c) => {
+                          const text = c.fmt(r);
+                          const cellCls = getCellCls(c, r, text, rowActive);
+                          const valHtml = c.strong || cellCls.includes('is-gold-leader') ? `<strong>${text}</strong>` : text;
+                          return `<td class="num-cell ${cellCls}">${valHtml}</td>`;
+                        })
+                        .join('')}
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr class="stats-total-row">
+                <td class="stats-player-cell">
+                  <div class="stats-total-label">
+                    <strong>TOTAL EQUIPO</strong>
+                    <span class="stats-total-sub">${rows.length} ${rows.length === 1 ? 'jugador' : 'jugadores'}</span>
+                  </div>
+                </td>
+                ${cols
+                  .map((c) => {
+                    const text = formatTotalCell(c);
+                    const pmCls =
+                      c.key === 'plusMinus'
+                        ? goalDiff > 0
+                          ? 'val-pos'
+                          : goalDiff < 0
+                          ? 'val-neg'
+                          : ''
+                        : '';
+                    const heatCls = getHeatCls(c, totalRow);
+                    return `<td class="num-cell ${pmCls} ${heatCls}"><strong>${text}</strong></td>`;
+                  })
+                  .join('')}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div class="stats-glossary-box">
+          <div class="stats-glossary-lead">
+            <strong>Glosario y lectura:</strong> ${glossaryItems
+              .map(([sigla, desc]) => `<span class="stats-glossary-item"><strong>${escapeHtml(sigla)}</strong>: ${escapeHtml(desc)}</span>`)
+              .join(' · ')}
+          </div>
+          <div class="stats-glossary-scales">
+            <span class="stats-glossary-chip is-gold">Fondo dorado = líder del equipo en esa estadística positiva (entre jugadores activos)</span>
+            <span class="stats-glossary-chip is-heat-legend">
+              <strong>% Pase:</strong> verde ≥ 85%, ámbar ≥ 70%, rojo &lt; 70% ·
+              <strong>% Tiro:</strong> verde ≥ 60%, ámbar ≥ 40%, rojo &lt; 40%
+            </span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function getScopeAnalysisData(isSeason, matchForScope, dataset, matches, settings) {
+    const reportApi = global.FutsalReport || {};
+    if (isSeason) {
+      if (typeof reportApi.buildSeasonAnalysis === 'function') {
+        return {
+          matchReportData: null,
+          seasonAnalysis: reportApi.buildSeasonAnalysis(dataset, matches, settings)
+        };
+      }
+      return {
+        matchReportData: null,
+        seasonAnalysis: {
+          record: {
+            played: dataset.team.matches,
+            wins: dataset.team.wins,
+            draws: dataset.team.draws,
+            losses: dataset.team.losses
+          },
+          durationMin: Number((settings && settings.defaultHalfMinutes) || 25),
+          venueSplit: [
+            { label: 'Local', pj: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 },
+            { label: 'Visitante', pj: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 }
+          ],
+          buckets: [],
+          quintets: [],
+          pairs: [],
+          efficiency: computeFallbackEfficiency(dataset.team),
+          leaders: []
+        }
+      };
+    }
+
+    if (matchForScope && typeof reportApi.buildMatchReport === 'function') {
+      const rep = reportApi.buildMatchReport(matchForScope);
+      let analysis = rep && rep.analysis ? rep.analysis : null;
+      if (!analysis && typeof reportApi.buildMatchAnalysis === 'function' && rep) {
+        const events = global.FutsalState.getMatchEvents(matchForScope.id);
+        analysis = reportApi.buildMatchAnalysis({
+          match: matchForScope,
+          events,
+          rows: rep.rows || dataset.rows,
+          team: rep.team || dataset.team,
+          durationMin: rep.durationMin || 25,
+          starters: rep.starters || (matchForScope.squad && matchForScope.squad.starters) || []
+        });
+      }
+      return {
+        matchReportData: rep,
+        matchAnalysis: analysis || {
+          halves: [1],
+          halfLenSec: 1500,
+          intervalsByPlayer: {},
+          quintets: [],
+          pairs: [],
+          buckets: [],
+          timelineMarks: [],
+          leaders: [],
+          efficiency: computeFallbackEfficiency(dataset.team)
+        },
+        seasonAnalysis: null
+      };
+    }
+
+    return {
+      matchReportData: null,
+      matchAnalysis: {
+        halves: [1],
+        halfLenSec: 1500,
+        intervalsByPlayer: {},
+        quintets: [],
+        pairs: [],
+        buckets: [],
+        timelineMarks: [],
+        leaders: [],
+        efficiency: computeFallbackEfficiency(dataset.team)
+      },
+      seasonAnalysis: null
+    };
+  }
+
   function renderStatsView() {
     const container = document.getElementById('view-stats');
     if (!container || !container.classList.contains('active')) return;
 
     const { state, getActiveMatch } = global.FutsalState;
-    const { escapeHtml, renderKitSVG, renderJerseySVG } = global.FutsalUIKit;
+    const { escapeHtml, renderKitSVG } = global.FutsalUIKit;
     const { settings, matches } = state;
 
     const matchForScope =
@@ -582,21 +1837,21 @@
       null;
     if (matchForScope) selectedMatchId = matchForScope.id;
 
-    const targetMatches =
-      scopeMode === 'season'
-        ? matches
-        : matchForScope
-        ? [matchForScope]
-        : [];
+    const isSeason = scopeMode === 'season';
+    const targetMatches = isSeason ? matches : matchForScope ? [matchForScope] : [];
 
     const hasBaseline =
       global.FutsalState && typeof global.FutsalState.hasSeasonBaseline === 'function'
         ? global.FutsalState.hasSeasonBaseline()
         : false;
-    const dataset = buildStatsDataset(targetMatches, { includeBaseline: scopeMode === 'season' });
+    const dataset = buildStatsDataset(targetMatches, { includeBaseline: isSeason });
     const { team, rows } = dataset;
     const sortedRows = sortRows(rows);
     const cols = getColumnsForTab(playerTab);
+    const kitOpts = global.FutsalUIKit.getKitJerseyOptions(settings);
+    const scopeData = getScopeAnalysisData(isSeason, matchForScope, dataset, matches, settings);
+    const activeAnalysis = isSeason ? scopeData.seasonAnalysis : scopeData.matchAnalysis;
+    const efficiency = (activeAnalysis && activeAnalysis.efficiency) || computeFallbackEfficiency(team);
 
     const returnLabel =
       returnView === 'matches'
@@ -622,7 +1877,7 @@
 
     // Banner de balance (Temporada o Partido concreto)
     let balanceBannerHtml = '';
-    if (scopeMode === 'season') {
+    if (isSeason) {
       const extractJ = (t) => {
         const mNum = String(t || '').match(/\d+/);
         return mNum ? parseInt(mNum[0], 10) : Number.MAX_SAFE_INTEGER;
@@ -751,7 +2006,7 @@
               <span class="stats-matchup-name ${leftTeam.isClub ? 'is-club-name' : ''}">${escapeHtml(leftTeam.name)}</span>
             </div>
             <div class="stats-matchup-center">
-              <div class="stats-matchup-meta">${escapeHtml(m.title)} (${isAway ? 'Visitante' : 'Local'}) · ${escapeHtml(m.date)}</div>
+              <div class="stats-matchup-meta">${escapeHtml(m.title)} (${isAway ? 'Visitante' : 'Local'}) · ${escapeHtml(formatDisplayDate(m.date))}</div>
               <div class="stats-matchup-score">${leftTeam.score} : ${rightTeam.score}</div>
               <div class="stats-matchup-splits">
                 <span class="record-pill ${resCls}">${resText}</span>
@@ -767,22 +2022,6 @@
       `;
     }
 
-    const sortArrow = (key) => {
-      if (sortKey !== key) return '';
-      return sortDir === 'desc' ? ' ▼' : ' ▲';
-    };
-
-    const kitOpts = global.FutsalUIKit.getKitJerseyOptions(settings);
-    const getCellCls = (c, r, text) => {
-      const base = c.cls ? c.cls(r) : '';
-      if (c.key === 'cards') {
-        return [base, r.yellow > 0 || r.red > 0 ? 'val-cards-active' : 'is-zero-cell'].filter(Boolean).join(' ');
-      }
-      const str = String(text);
-      const isZero = str === '0' || str === '—' || str === '00:00';
-      return [base, isZero ? 'is-zero-cell' : ''].filter(Boolean).join(' ');
-    };
-
     const renderSplitBar = (leftVal, rightVal, leftPct, leftCls, rightCls) => {
       if (leftVal + rightVal === 0) {
         return '<div class="stats-split-track"><span class="stats-split-empty"></span></div>';
@@ -792,6 +2031,52 @@
         ${leftPct > 0 ? `<span class="stats-split-fill ${leftCls}" style="width:${leftPct}%;"></span>` : ''}
         ${rightPct > 0 ? `<span class="stats-split-fill ${rightCls || 'is-opp'}" style="width:${rightPct}%;"></span>` : ''}
       </div>`;
+    };
+
+    const pos = team.possession || {};
+    const hasPossession = pos.totalMs > 0;
+    const possessionCardHtml = hasPossession
+      ? (() => {
+          const usPosPct = pctNum(pos.usMs, pos.totalMs);
+          const oppPosPct = 100 - usPosPct;
+          const h1Tot = (pos.usH1Ms || 0) + (pos.oppH1Ms || 0);
+          const h2Tot = (pos.usH2Ms || 0) + (pos.oppH2Ms || 0);
+          const h1Txt = h1Tot > 0 ? `${pctNum(pos.usH1Ms, h1Tot)}%-${100 - pctNum(pos.usH1Ms, h1Tot)}%` : '—';
+          const h2Txt = h2Tot > 0 ? `${pctNum(pos.usH2Ms, h2Tot)}%-${100 - pctNum(pos.usH2Ms, h2Tot)}%` : '—';
+          const usTimeTxt = global.FutsalTimer.formatElapsedClock(pos.usMs);
+          const oppTimeTxt = global.FutsalTimer.formatElapsedClock(pos.oppMs);
+          return `
+            <div class="stats-kpi-card stats-kpi-card-wide">
+              <div class="stats-kpi-top">
+                <span class="stats-kpi-label stats-kpi-label-inline">Posesión estimada (Nos. vs Rival)${
+                  isSeason
+                    ? `<span class="stats-kpi-chip">${pos.matches} ${pos.matches === 1 ? 'Partido' : 'Partidos'}</span>`
+                    : ''
+                }</span>
+                <strong class="stats-kpi-big"><span class="is-pos-us">${usPosPct}%</span> <small class="kpi-vs-sep">vs</small> <span class="is-pos-opp">${oppPosPct}%</span></strong>
+              </div>
+              ${renderSplitBar(pos.usMs, pos.oppMs, usPosPct, 'is-green', 'is-opp-red')}
+              <div class="stats-kpi-foot">
+                ${escapeHtml(settings.teamName || 'Nosotros')}: <strong>${usTimeTxt}</strong> · Rival: <strong>${oppTimeTxt}</strong> · 1.ª P: ${h1Txt} · 2.ª P: ${h2Txt}
+              </div>
+            </div>
+          `;
+        })()
+      : `
+        <div class="stats-kpi-card stats-kpi-card-wide is-empty-possession">
+          <div class="stats-kpi-top">
+            <span class="stats-kpi-label">Posesión estimada (Nos. vs Rival)</span>
+            <strong class="stats-kpi-big is-muted-text">Sin registro</strong>
+          </div>
+          <div class="stats-split-track"><span class="stats-split-empty"></span></div>
+          <div class="stats-kpi-foot">Activa el seguimiento de pases en directo para medir la posesión</div>
+        </div>
+      `;
+
+    const matchAccents = getMatchAccentColors(settings, matchForScope);
+    const accents = {
+      usHex: matchAccents.usHex,
+      oppHex: isSeason ? '#64748B' : matchAccents.oppHex
     };
 
     container.innerHTML = `
@@ -808,7 +2093,7 @@
               <h2 style="margin:0;">Estadísticas</h2>
               <div class="match-card-sub">
                 ${
-                  scopeMode === 'season'
+                  isSeason
                     ? `Acumulado global de la temporada (${team.matches} ${team.matches === 1 ? 'partido' : 'partidos'}${hasBaseline ? ' · incluye datos previos' : ''})`
                     : matchForScope
                     ? `${escapeHtml(matchForScope.title)} (${global.FutsalState.isMatchAway(matchForScope) ? 'Visitante' : 'Local'}) · vs ${escapeHtml(matchForScope.opponentName)}`
@@ -820,12 +2105,12 @@
 
           <div class="stats-hero-controls">
             <div class="stats-seg-control" role="group" aria-label="Alcance">
-              <button type="button" class="stats-seg-btn ${scopeMode === 'season' ? 'active' : ''}" id="btn-scope-season">Temporada (${team.matches})</button>
-              <button type="button" class="stats-seg-btn ${scopeMode === 'match' ? 'active' : ''}" id="btn-scope-match" ${matches.length === 0 ? 'disabled' : ''}>Por partido</button>
+              <button type="button" class="stats-seg-btn ${isSeason ? 'active' : ''}" id="btn-scope-season">Temporada (${team.matches})</button>
+              <button type="button" class="stats-seg-btn ${!isSeason ? 'active' : ''}" id="btn-scope-match" ${matches.length === 0 ? 'disabled' : ''}>Por partido</button>
             </div>
 
             ${
-              scopeMode === 'match' && matches.length > 0
+              !isSeason && matches.length > 0
                 ? `<select id="stats-match-select" class="control-select stats-match-select">
                     ${matches
                       .map(
@@ -838,7 +2123,7 @@
             }
 
             ${
-              scopeMode === 'season'
+              isSeason
                 ? `<button type="button" id="btn-stats-baseline" class="btn btn-sm btn-stats-sec ${hasBaseline ? 'is-active' : ''}" title="Cargar o editar estadísticas acumuladas de jornadas anteriores">${getStatsIconSvg('history')}<span>Datos previos</span></button>`
                 : ''
             }
@@ -849,10 +2134,10 @@
 
         ${balanceBannerHtml}
 
-        <!-- 6 Tarjetas KPI simétricas (3x2 en tablet, 2x3 en móvil) -->
+        <!-- 1. Rejilla KPI principal + Posesión siempre visible -->
         <div class="stats-kpi-grid">
           ${
-            scopeMode === 'match' &&
+            !isSeason &&
             matchForScope &&
             !global.FutsalState.isTrackPassesEnabled(matchForScope) &&
             team.passesOk + team.passesFail === 0
@@ -864,7 +2149,7 @@
                   <div class="stats-progress-track"><span class="stats-progress-fill is-green" style="width:0%;"></span></div>
                   <div class="stats-kpi-foot">Partido en modo Sin pases · ${team.turnovers} pérdidas</div>
                 </div>`
-              : scopeMode === 'season' && team.passesMatches === 0
+              : isSeason && team.passesMatches === 0
               ? `<div class="stats-kpi-card">
                   <div class="stats-kpi-top">
                     <span class="stats-kpi-label">Precisión de pase</span>
@@ -876,7 +2161,7 @@
               : `<div class="stats-kpi-card">
                   <div class="stats-kpi-top">
                     <span class="stats-kpi-label stats-kpi-label-inline">Precisión de pase${
-                      scopeMode === 'season'
+                      isSeason
                         ? `<span class="stats-kpi-chip">${team.passesMatches} ${team.passesMatches === 1 ? 'Partido' : 'Partidos'}</span>`
                         : ''
                     }</span>
@@ -903,7 +2188,7 @@
             </div>
             <div class="stats-kpi-foot">${
               team.dribbleOk > 0
-                ? scopeMode === 'season' && team.matches > 0
+                ? isSeason && team.matches > 0
                   ? `Media: ${(team.dribbleOk / team.matches).toFixed(1).replace('.', ',')} por partido`
                   : `${team.dribbleOk === 1 ? '1 regate completado' : `${team.dribbleOk} regates completados`}`
                 : 'Sin regates registrados'
@@ -931,127 +2216,64 @@
           <div class="stats-kpi-card">
             <div class="stats-kpi-top">
               <span class="stats-kpi-label">Defensa y portería</span>
-              <strong class="stats-kpi-big">${team.recoveries} <small class="kpi-unit">rec.</small> · ${team.saves} <small class="kpi-unit">par.</small></strong>
+              <strong class="stats-kpi-big is-defense-val">${team.recoveries} <small class="kpi-unit">recup.</small> · ${team.saves} <small class="kpi-unit">paradas</small></strong>
             </div>
             ${renderSplitBar(team.saves, team.goalsAgainst, gkPct, 'is-teal')}
-            <div class="stats-kpi-foot">Encajados: <strong>${team.goalsAgainst}</strong>${gkTotal > 0 ? ` · Eficacia portería: <strong>${gkPct}%</strong>` : ` · Recuperaciones: <strong>${team.recoveries}</strong>`}</div>
+            <div class="stats-kpi-foot">Recuperaciones: <strong>${team.recoveries}</strong> · Paradas: <strong>${team.saves}</strong> · Encajados: <strong>${team.goalsAgainst}</strong>${gkTotal > 0 ? ` (${gkPct}%)` : ''}</div>
           </div>
 
-          ${
-            team.possession && team.possession.totalMs > 0
-              ? (() => {
-                  const pos = team.possession;
-                  const usPosPct = pctNum(pos.usMs, pos.totalMs);
-                  const oppPosPct = 100 - usPosPct;
-                  const h1Tot = pos.usH1Ms + pos.oppH1Ms;
-                  const h2Tot = pos.usH2Ms + pos.oppH2Ms;
-                  const h1Txt = h1Tot > 0 ? `${pctNum(pos.usH1Ms, h1Tot)}%-${100 - pctNum(pos.usH1Ms, h1Tot)}%` : '—';
-                  const h2Txt = h2Tot > 0 ? `${pctNum(pos.usH2Ms, h2Tot)}%-${100 - pctNum(pos.usH2Ms, h2Tot)}%` : '—';
-                  const usTimeTxt = global.FutsalTimer.formatElapsedClock(pos.usMs);
-                  const oppTimeTxt = global.FutsalTimer.formatElapsedClock(pos.oppMs);
-                  return `
-                    <div class="stats-kpi-card stats-kpi-card-wide">
-                      <div class="stats-kpi-top">
-                        <span class="stats-kpi-label stats-kpi-label-inline">Posesión estimada (Nos. vs Rival)${
-                          scopeMode === 'season'
-                            ? `<span class="stats-kpi-chip">${pos.matches} ${pos.matches === 1 ? 'Partido' : 'Partidos'}</span>`
-                            : ''
-                        }</span>
-                        <strong class="stats-kpi-big"><span class="is-pos-us">${usPosPct}%</span> <small class="kpi-vs-sep">vs</small> <span class="is-pos-opp">${oppPosPct}%</span></strong>
-                      </div>
-                      ${renderSplitBar(pos.usMs, pos.oppMs, usPosPct, 'is-green', 'is-opp-red')}
-                      <div class="stats-kpi-foot">
-                        ${escapeHtml(settings.teamName || 'Nosotros')}: <strong>${usTimeTxt}</strong> · Rival: <strong>${oppTimeTxt}</strong> · 1.ª P: ${h1Txt} · 2.ª P: ${h2Txt}
-                      </div>
-                    </div>
-                  `;
-                })()
-              : ''
-          }
+          ${possessionCardHtml}
         </div>
 
-        <!-- Líderes destacados -->
-        ${buildLeadersHtml(rows)}
+        <!-- 2. Eficiencia (6 tarjetas explicadas) -->
+        ${renderEfficiencyHtml(efficiency, isSeason)}
 
-        <!-- Rendimiento por Jugador con pestañas de categoría y ordenación -->
-        <div class="card stats-players-card" id="stats-players-section">
-          <div class="stats-players-head">
-            <div>
-              <h3 style="margin:0;">Rendimiento por Jugador</h3>
-              <div class="card-subtitle">Toca una columna para ordenar o pulsa un jugador para abrir su ficha</div>
-            </div>
+        <!-- 3. Nosotros vs Rival(es) + Local vs Visitante / Goleadores -->
+        ${renderComparisonAndContextHtml({
+          isSeason,
+          team,
+          settings,
+          matchForScope,
+          seasonAnalysis: scopeData.seasonAnalysis,
+          matchReportData: scopeData.matchReportData
+        })}
 
-            <div class="stats-cat-tabs" role="group" aria-label="Categoría de estadísticas">
-              <button type="button" class="stats-cat-btn ${playerTab === 'summary' ? 'active' : ''}" data-player-tab="summary">Resumen</button>
-              <button type="button" class="stats-cat-btn ${playerTab === 'attack' ? 'active' : ''}" data-player-tab="attack">Ataque</button>
-              <button type="button" class="stats-cat-btn ${playerTab === 'passing' ? 'active' : ''}" data-player-tab="passing">Pases</button>
-              <button type="button" class="stats-cat-btn ${playerTab === 'defense' ? 'active' : ''}" data-player-tab="defense">Defensa</button>
-              <button type="button" class="stats-cat-btn ${playerTab === 'all' ? 'active' : ''}" data-player-tab="all">Todo</button>
-            </div>
-          </div>
+        <!-- 4. Destacados ampliados -->
+        ${renderLeadersSectionHtml(activeAnalysis && activeAnalysis.leaders, rows, isSeason)}
 
-          <div class="table-wrap">
-            <table class="data-table stats-modern-table ${playerTab === 'all' ? 'is-full-table' : ''}">
-              <thead>
-                <tr>
-                  <th class="sortable-th ${sortKey === 'number' ? 'is-sorted' : ''}" data-sort-col="number">Jugador${sortArrow('number')}</th>
-                  ${cols
-                    .map(
-                      (c) =>
-                        `<th class="num-cell sortable-th ${sortKey === c.key ? 'is-sorted' : ''}" data-sort-col="${c.key}" title="${c.title}">${c.label}${sortArrow(c.key)}</th>`
-                    )
-                    .join('')}
-                </tr>
-              </thead>
-              <tbody>
-                ${sortedRows
-                  .map((r) => {
-                    const p = r.player;
-                    const posKey = getPosKey(p.position);
-                    const isGk = posKey === 'gk';
-                    const clickable = !p.deleted;
-                    return `
-                      <tr class="${p.deleted || p.active === false ? 'row-inactive' : ''} ${clickable ? 'stats-player-row-clickable' : ''}" ${
-                        clickable ? `data-open-stats-player="${p.id}"` : ''
-                      }>
-                        <td class="stats-player-cell">
-                          <div class="stats-player-id-wrap">
-                            <span class="stats-row-jersey">
-                              ${renderJerseySVG(p.number, {
-                                isGoalkeeper: isGk,
-                                shirtColor: kitOpts.shirtColor,
-                                numberColor: kitOpts.numberColor,
-                                gkShirtColor: kitOpts.gkShirtColor,
-                                gkNumberColor: kitOpts.gkNumberColor,
-                                extraClass: 'jersey-svg-row'
-                              })}
-                            </span>
-                            <div class="stats-player-name-box">
-                              <div class="stats-player-name-line">
-                                <strong>${escapeHtml(p.name)}</strong>
-                                ${p.isCaptain ? '<span class="captain-badge" title="Capitán">C</span>' : ''}
-                                ${p.active === false ? '<small class="card-subtitle">(Baja)</small>' : ''}
-                              </div>
-                              <span class="pos-badge is-pos-${posKey} is-xs">${escapeHtml(p.position)}</span>
-                            </div>
-                          </div>
-                        </td>
-                        ${cols
-                          .map((c) => {
-                            const text = c.fmt(r);
-                            const cellCls = getCellCls(c, r, text);
-                            const valHtml = c.strong ? `<strong>${text}</strong>` : text;
-                            return `<td class="num-cell ${cellCls}">${valHtml}</td>`;
-                          })
-                          .join('')}
-                      </tr>
-                    `;
-                  })
-                  .join('')}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <!-- 5. Tramos de 5 minutos (Mapa de calor) -->
+        ${renderBucketsHeatmapHtml(activeAnalysis && activeAnalysis.buckets, isSeason)}
+
+        <!-- 6. Línea de Tiempo + Minutos y Rotaciones (Por partido) -->
+        ${
+          !isSeason && matchForScope
+            ? `${renderMatchTimelineHtml(activeAnalysis, accents, settings)}
+               ${renderRotationsHtml(
+                 activeAnalysis,
+                 (scopeData.matchReportData && scopeData.matchReportData.rows) || rows,
+                 accents.usHex
+               )}`
+            : ''
+        }
+
+        <!-- 6b. Quintetos más utilizados y Parejas de campo (ambos modos) -->
+        ${renderCombosHtml(activeAnalysis && activeAnalysis.quintets, activeAnalysis && activeAnalysis.pairs, isSeason)}
+
+        <!-- 7. Rendimiento por Jugador mejorado + Total Equipo + Glosario -->
+        ${renderPlayersSectionHtml({
+          sortedRows,
+          rows,
+          team,
+          cols,
+          playerTab,
+          sortKey,
+          sortDir,
+          kitOpts,
+          isSeason
+        })}
+
+        <!-- 8. Historial de Partidos (Temporada) -->
+        ${isSeason ? renderMatchHistoryHtml(matches, team, scopeData.seasonAnalysis && scopeData.seasonAnalysis.record) : ''}
       </div>
     `;
 
@@ -1134,6 +2356,24 @@
         scopeMode = 'match';
         selectedMatchId = mId;
         renderStatsView();
+      });
+    });
+
+    container.querySelectorAll('[data-open-history-match]').forEach((rowEl) => {
+      const openHistoryMatch = () => {
+        const mId = rowEl.dataset.openHistoryMatch;
+        if (!mId) return;
+        scopeMode = 'match';
+        selectedMatchId = mId;
+        renderStatsView();
+        container.scrollTop = 0;
+      };
+      rowEl.addEventListener('click', openHistoryMatch);
+      rowEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openHistoryMatch();
+        }
       });
     });
 
