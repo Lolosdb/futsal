@@ -6,10 +6,14 @@
   let editingMatchId = null;
   let draftTitle = '';
   let draftDate = '';
+  let draftDateTouched = false;
+  let draftLineupTouched = false;
+  let draftManualGk = false;
   let draftVenue = 'home';
-  let draftTrackPasses = false;
+  let draftTrackPasses = true;
   let draftOpponent = '';
   let draftOpponentShort = '';
+  let draftShortTouched = false;
   let draftNotes = '';
   let draftHalfMinutes = null;
   let draftStarters = [];
@@ -30,10 +34,14 @@
     editingMatchId = null;
     draftTitle = '';
     draftDate = '';
+    draftDateTouched = false;
+    draftLineupTouched = false;
+    draftManualGk = false;
     draftVenue = 'home';
-    draftTrackPasses = false;
+    draftTrackPasses = true;
     draftOpponent = '';
     draftOpponentShort = '';
+    draftShortTouched = false;
     draftNotes = '';
     draftHalfMinutes = null;
     draftStarters = [];
@@ -64,7 +72,7 @@
   }
 
   function normalizeDraftGoalkeeper() {
-    if (draftStarters.length === 0) return;
+    if (draftStarters.length === 0 || draftManualGk) return;
     const first = global.FutsalState.getPlayerById(draftStarters[0]);
     if (first && first.position === 'Portero') return;
     const gkIdx = draftStarters.findIndex((id) => {
@@ -84,7 +92,7 @@
     draftStarters = draftStarters.filter((id) => validIds.has(id));
     draftBench = draftBench.filter((id) => validIds.has(id) && !draftStarters.includes(id));
 
-    if (!editingMatchId && draftStarters.length === 0 && draftBench.length === 0 && activePlayers.length >= 5) {
+    if (!editingMatchId && !draftLineupTouched && draftStarters.length === 0 && draftBench.length === 0 && activePlayers.length >= 5) {
       applyAutoLineup();
     }
     normalizeDraftGoalkeeper();
@@ -118,11 +126,11 @@
 
         let gkChipHtml = '';
         if (isGk) {
-          gkChipHtml = `<span class="gk-toggle-chip active is-auto" title="${
-            gkStarterCount > 0 ? 'Portero inicial automático por demarcación' : 'Portero inicial seleccionado'
+          gkChipHtml = `<span class="gk-toggle-chip active ${draftManualGk ? '' : 'is-auto'}" title="${
+            draftManualGk ? 'Portero inicial seleccionado' : 'Portero inicial'
           }">🧤 POR</span>`;
-        } else if (isStarter && (gkStarterCount === 0 || (gkStarterCount >= 2 && p.position === 'Portero'))) {
-          gkChipHtml = `<button type="button" class="gk-toggle-chip" data-pick-gk="${p.id}" title="Tocar para fijar como portero inicial">POR</button>`;
+        } else if (isStarter) {
+          gkChipHtml = `<button type="button" class="gk-toggle-chip" data-pick-gk="${escapeHtml(p.id)}" title="Tocar para fijar como portero inicial">POR</button>`;
         }
 
         const plStatus = global.FutsalState.getPlayerStatus(p);
@@ -136,9 +144,9 @@
             : '';
 
         return `
-          <div class="squad-pick-card ${cardClass}" data-player-card="${p.id}">
+          <div class="squad-pick-card ${cardClass}" data-player-card="${escapeHtml(p.id)}">
             <div class="squad-card-top">
-              <span class="squad-dorsal">${p.number}</span>
+              <span class="squad-dorsal">${escapeHtml(String(p.number))}</span>
               <div class="squad-player-info">
                 <div class="squad-player-name">${escapeHtml(p.name)}</div>
                 <div class="squad-player-pos">${escapeHtml(p.position)}${statusSuffix}</div>
@@ -146,9 +154,9 @@
               ${gkChipHtml}
             </div>
             <div class="pick-seg-group" role="group" aria-label="Estado de ${escapeHtml(p.name)}">
-              <button type="button" class="pick-seg-btn is-starter ${isStarter ? 'active' : ''}" data-pick-player="${p.id}" data-pick-role="starter">Titular</button>
-              <button type="button" class="pick-seg-btn is-bench ${isBench ? 'active' : ''}" data-pick-player="${p.id}" data-pick-role="bench">Banquillo</button>
-              <button type="button" class="pick-seg-btn is-out ${isOut ? 'active' : ''}" data-pick-player="${p.id}" data-pick-role="out" title="No convocado">No</button>
+              <button type="button" class="pick-seg-btn is-starter ${isStarter ? 'active' : ''}" data-pick-player="${escapeHtml(p.id)}" data-pick-role="starter">Titular</button>
+              <button type="button" class="pick-seg-btn is-bench ${isBench ? 'active' : ''}" data-pick-player="${escapeHtml(p.id)}" data-pick-role="bench">Banquillo</button>
+              <button type="button" class="pick-seg-btn is-out ${isOut ? 'active' : ''}" data-pick-player="${escapeHtml(p.id)}" data-pick-role="out" title="No convocado">No</button>
             </div>
           </div>
         `;
@@ -174,6 +182,9 @@
         const pl = global.FutsalState.getPlayerById(id);
         return pl && pl.position === 'Portero';
       });
+      if (draftManualGk) {
+        return `<div class="squad-helper-note">🧤 Portero inicial: <strong>${gkText}</strong> (selección manual POR)</div>`;
+      }
       if (hasNaturalGk) {
         return `<div class="squad-helper-note">🧤 Portero inicial: <strong>${gkText}</strong> (automático por demarcación)</div>`;
       }
@@ -181,6 +192,46 @@
     }
     const diff = 5 - draftStarters.length;
     return `<div class="squad-helper-note is-warn">Selecciona ${diff} titular${diff === 1 ? '' : 'es'} más para completar el quinteto inicial (5/5).</div>`;
+  }
+
+  function renderVsBannerInnerHtml(settings, oppDisplayName) {
+    const { escapeHtml, renderKitSVG } = global.FutsalUIKit;
+    if (draftVenue === 'away') {
+      return `
+        <div class="vs-side">
+          <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
+          <div class="vs-team-meta">
+            <span class="vs-role-tag">LOCAL</span>
+            <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
+          </div>
+        </div>
+        <span class="vs-badge">VS</span>
+        <div class="vs-side is-away">
+          <div class="vs-team-meta is-right">
+            <span class="vs-role-tag">VISITANTE</span>
+            <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
+          </div>
+          <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
+        </div>
+      `;
+    }
+    return `
+      <div class="vs-side">
+        <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
+        <div class="vs-team-meta">
+          <span class="vs-role-tag">LOCAL</span>
+          <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
+        </div>
+      </div>
+      <span class="vs-badge">VS</span>
+      <div class="vs-side is-away">
+        <div class="vs-team-meta is-right">
+          <span class="vs-role-tag">VISITANTE</span>
+          <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
+        </div>
+        <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
+      </div>
+    `;
   }
 
   function formatShortDate(isoDate) {
@@ -219,20 +270,22 @@
     for (let i = 1; i <= 40; i += 1) {
       options.push(`Jornada ${i}`);
     }
-    if (selectedTitle && !options.includes(selectedTitle)) {
-      options.unshift(selectedTitle);
-    }
-    return options
-      .map(
-        (label) =>
-          `<option value="${escapeHtml(label)}" ${label === selectedTitle ? 'selected' : ''}>${escapeHtml(label)}</option>`
-      )
-      .join('');
+    const isStandard = options.includes(selectedTitle);
+    return (
+      options
+        .map(
+          (label) =>
+            `<option value="${escapeHtml(label)}" ${label === selectedTitle ? 'selected' : ''}>${escapeHtml(label)}</option>`
+        )
+        .join('') +
+      `<option value="__custom__" ${!isStandard && selectedTitle ? 'selected' : ''}>Otro (Copa, Amistoso...)</option>`
+    );
   }
 
   function extractJornadaNumber(title) {
     const m = String(title || '').match(/\d+/);
-    return m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+    const n = m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+    return n < 1000 ? n : Number.MAX_SAFE_INTEGER;
   }
 
   function sortMatchesByJornada(list) {
@@ -299,14 +352,15 @@
     }, 0);
     const defaultJornada = `Jornada ${Math.min(40, Math.max(1, maxJornada + 1))}`;
     const titleVal = draftTitle || (editingMatch ? editingMatch.title : defaultJornada);
-    const dateVal = draftDate || (editingMatch ? editingMatch.date : today);
+    const isCustomTitle = !/^Jornada ([1-9]|[1-3]\d|40)$/.test(titleVal);
+    const dateVal = draftDateTouched ? draftDate : draftDate || (editingMatch ? editingMatch.date : today);
     const oppVal = draftOpponent;
     const oppShortVal = draftOpponentShort;
     const halfMinVal =
       draftHalfMinutes !== null
         ? draftHalfMinutes
         : editingMatch
-        ? editingMatch.halfMinutes || Math.round(((editingMatch.liveState.clock && editingMatch.liveState.clock.durationMs) || global.FutsalTimer.HALF_DURATION_MS) / 60000)
+        ? editingMatch.halfMinutes || Math.round((((editingMatch.liveState && editingMatch.liveState.clock && editingMatch.liveState.clock.durationMs)) || global.FutsalTimer.HALF_DURATION_MS) / 60000)
         : Number(settings.defaultHalfMinutes) || 25;
 
     const lockLineup = Boolean(editingMatch && editingMatch.status !== 'pre');
@@ -333,17 +387,18 @@
               : `<div class="saved-matches-grid">
                   ${sortedMatches
                     .map((m) => {
+                      const liveObj = m.liveState || {};
                       const isFinished = m.status === 'finished';
                       const isActive = m.id === activeMatchId && !isFinished;
                       const isAway = global.FutsalState.isMatchAway(m);
                       const ourLabel = formatTeamStripLabel(settings.teamName);
                       const oppLabel = formatTeamStripLabel(m.opponentName);
                       const leftTeam = isAway
-                        ? { name: m.opponentName, label: oppLabel, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: m.liveState.opponentScore }
-                        : { name: settings.teamName, label: ourLabel, shirt: settings.shirtColor, shorts: settings.shortsColor, score: m.liveState.teamScore };
+                        ? { name: m.opponentName, label: oppLabel, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: liveObj.opponentScore || 0 }
+                        : { name: settings.teamName, label: ourLabel, shirt: settings.shirtColor, shorts: settings.shortsColor, score: liveObj.teamScore || 0 };
                       const rightTeam = isAway
-                        ? { name: settings.teamName, label: ourLabel, shirt: settings.shirtColor, shorts: settings.shortsColor, score: m.liveState.teamScore }
-                        : { name: m.opponentName, label: oppLabel, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: m.liveState.opponentScore };
+                        ? { name: settings.teamName, label: ourLabel, shirt: settings.shirtColor, shorts: settings.shortsColor, score: liveObj.teamScore || 0 }
+                        : { name: m.opponentName, label: oppLabel, shirt: m.opponentColor, shorts: m.opponentShortsColor || '#111827', score: liveObj.opponentScore || 0 };
                       const scoreContent =
                         m.status === 'pre'
                           ? '<div class="saved-match-score is-vs">VS</div>'
@@ -351,8 +406,8 @@
                       const venueTag = `<span class="venue-pill ${isAway ? 'is-away' : 'is-home'}">${isAway ? 'Visitante' : 'Local'}</span>`;
                       let resultTag = '';
                       if (isFinished) {
-                        const gf = m.liveState.teamScore || 0;
-                        const ga = m.liveState.opponentScore || 0;
+                        const gf = liveObj.teamScore || 0;
+                        const ga = liveObj.opponentScore || 0;
                         const resCls = gf > ga ? 'is-win' : gf < ga ? 'is-loss' : 'is-draw';
                         const resLbl = gf > ga ? 'Victoria' : gf < ga ? 'Derrota' : 'Empate';
                         resultTag = `<span class="match-result-pill ${resCls}">${resLbl}</span>`;
@@ -450,10 +505,11 @@
                 <div class="match-section-label">1. Datos del encuentro</div>
                 <div class="match-meta-row-top">
                   <div class="field">
-                    <label for="mt-title">Jornada</label>
+                    <label for="mt-title">Jornada / Competición</label>
                     <select id="mt-title">
                       ${buildJornadaOptionsHtml(titleVal)}
                     </select>
+                    <input id="mt-title-custom" type="text" maxlength="36" placeholder="Ej. Copa · Cuartos o Amistoso" value="${isCustomTitle ? escapeHtml(titleVal) : ''}" style="margin-top:6px; ${isCustomTitle ? '' : 'display:none;'}" />
                   </div>
                   <div class="field">
                     <label for="mt-date">Fecha</label>
@@ -510,39 +566,7 @@
               <div class="match-section-block">
                 <div class="match-section-label">2. Cara a cara y equipación rival</div>
                 <div class="vs-kit-banner" id="vs-kit-banner">
-                  ${
-                    draftVenue === 'away'
-                      ? `<div class="vs-side">
-                          <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
-                          <div class="vs-team-meta">
-                            <span class="vs-role-tag">LOCAL</span>
-                            <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
-                          </div>
-                        </div>
-                        <span class="vs-badge">VS</span>
-                        <div class="vs-side is-away">
-                          <div class="vs-team-meta is-right">
-                            <span class="vs-role-tag">VISITANTE</span>
-                            <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
-                          </div>
-                          <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
-                        </div>`
-                      : `<div class="vs-side">
-                          <span class="vs-kit-wrap">${renderKitSVG(settings.shirtColor, settings.shortsColor)}</span>
-                          <div class="vs-team-meta">
-                            <span class="vs-role-tag">LOCAL</span>
-                            <span class="vs-team-name">${escapeHtml(settings.teamName)}</span>
-                          </div>
-                        </div>
-                        <span class="vs-badge">VS</span>
-                        <div class="vs-side is-away">
-                          <div class="vs-team-meta is-right">
-                            <span class="vs-role-tag">VISITANTE</span>
-                            <span class="vs-team-name" id="opp-vs-name">${escapeHtml(oppDisplayName)}</span>
-                          </div>
-                          <span class="vs-kit-wrap" id="opp-kit-preview">${renderKitSVG(draftOpponentShirt, draftOpponentShorts)}</span>
-                        </div>`
-                  }
+                  ${renderVsBannerInnerHtml(settings, oppDisplayName)}
                 </div>
 
                 <div class="kit-pickers-row">
@@ -576,6 +600,16 @@
                 <div class="match-section-block">
                   <div class="squad-toolbar">
                     <div class="match-section-label">3. Convocatoria (1 toque por estado)</div>
+                    <div class="squad-toolbar-actions">
+                      ${
+                        matches.some((item) => item.id !== editingMatchId && item.squad && Array.isArray(item.squad.starters) && item.squad.starters.length > 0)
+                          ? '<button type="button" class="btn btn-sm" id="btn-draft-copy-last" title="Copiar titulares y banquillo del último partido">Copiar último</button>'
+                          : ''
+                      }
+                      <button type="button" class="btn btn-sm" id="btn-draft-auto">⚡ Auto 5</button>
+                      <button type="button" class="btn btn-sm" id="btn-draft-all-bench" title="Pasar todos al banquillo para elegir titulares">Todos banquillo</button>
+                      <button type="button" class="btn btn-sm" id="btn-draft-clear">Limpiar</button>
+                    </div>
                   </div>
 
                   <div id="draft-squad-counter" class="squad-counters">
@@ -592,7 +626,7 @@
 
                   ${
                     selectablePlayers.length < 5
-                      ? '<div class="alert-banner is-danger">Necesitas al menos 5 jugadores activos en Equipo.</div>'
+                      ? '<div class="alert-banner is-danger">Necesitas al menos 5 jugadores convocables (no dados de baja) en Equipo.</div>'
                       : ''
                   }
                 </div>
@@ -601,9 +635,14 @@
 
               <div class="match-submit-bar">
                 <span class="card-subtitle">${editingMatch ? 'Los cambios se guardan al instante en el dispositivo' : 'Se añadirá a la lista de partidos por jornada'}</span>
-                <button id="mt-submit-btn" type="submit" class="btn btn-success btn-lg match-submit-cta" ${!lockLineup && draftStarters.length !== 5 ? 'disabled' : ''}>
-                  ${editingMatch ? '💾 Guardar cambios del partido' : '💾 Guardar Partido'}
-                </button>
+                <div class="match-submit-actions">
+                  <button id="mt-submit-btn" type="submit" class="btn btn-success btn-lg match-submit-cta" ${!lockLineup && draftStarters.length !== 5 ? 'disabled' : ''}>
+                    ${editingMatch ? '💾 Guardar cambios' : '💾 Guardar Partido'}
+                  </button>
+                  <button id="mt-submit-live-btn" type="submit" data-go-live="1" class="btn btn-primary btn-lg match-submit-cta" ${!lockLineup && draftStarters.length !== 5 ? 'disabled' : ''}>
+                    ▶ Guardar e ir a Directo
+                  </button>
+                </div>
               </div>
             </form>
           </div>
@@ -630,8 +669,12 @@
     if (helper) {
       helper.innerHTML = buildSquadHelperHtml();
     }
+    const submitLiveBtn = container.querySelector('#mt-submit-live-btn');
     if (submitBtn) {
       submitBtn.disabled = draftStarters.length !== 5;
+    }
+    if (submitLiveBtn) {
+      submitLiveBtn.disabled = draftStarters.length !== 5;
     }
     bindDraftPickerClicks(container);
   }
@@ -645,6 +688,7 @@
         const targetRole = btn.dataset.pickRole;
         const sIdx = draftStarters.indexOf(id);
         const bIdx = draftBench.indexOf(id);
+        draftLineupTouched = true;
 
         if (targetRole === 'starter') {
           if (sIdx >= 0) return;
@@ -656,7 +700,7 @@
 
           const player = global.FutsalState.getPlayerById(id);
           const currentFirst = draftStarters[0] ? global.FutsalState.getPlayerById(draftStarters[0]) : null;
-          if (player && player.position === 'Portero' && (!currentFirst || currentFirst.position !== 'Portero')) {
+          if (!draftManualGk && player && player.position === 'Portero' && (!currentFirst || currentFirst.position !== 'Portero')) {
             draftStarters.unshift(id);
           } else {
             draftStarters.push(id);
@@ -681,6 +725,8 @@
         const id = btn.dataset.pickGk;
         const sIdx = draftStarters.indexOf(id);
         if (sIdx > 0) {
+          draftLineupTouched = true;
+          draftManualGk = true;
           draftStarters.splice(sIdx, 1);
           draftStarters.unshift(id);
           refreshDraftPickerDom(container);
@@ -699,6 +745,7 @@
     const oppVsName = container.querySelector('#opp-vs-name');
 
     const titleInput = container.querySelector('#mt-title');
+    const titleCustomInput = container.querySelector('#mt-title-custom');
     const dateInput = container.querySelector('#mt-date');
     const oppInput = container.querySelector('#mt-opponent');
     const oppShortInput = container.querySelector('#mt-opp-short');
@@ -712,15 +759,37 @@
     }
 
     function updateOppVsLabel() {
-      if (!oppVsName) return;
+      const curName = container.querySelector('#opp-vs-name');
+      if (!curName) return;
       const full = oppInput ? oppInput.value.trim() : '';
       const short = oppShortInput ? oppShortInput.value.trim() : '';
-      oppVsName.textContent = full || short || 'Equipo Rival';
+      curName.textContent = full || short || 'Equipo Rival';
     }
 
-    if (titleInput) titleInput.addEventListener('change', () => { draftTitle = titleInput.value; });
+    if (titleInput) {
+      titleInput.addEventListener('change', () => {
+        if (titleInput.value === '__custom__') {
+          if (titleCustomInput) {
+            titleCustomInput.style.display = '';
+            titleCustomInput.focus();
+            draftTitle = titleCustomInput.value.trim();
+          }
+        } else {
+          if (titleCustomInput) titleCustomInput.style.display = 'none';
+          draftTitle = titleInput.value;
+        }
+      });
+    }
+    if (titleCustomInput) {
+      titleCustomInput.addEventListener('input', () => {
+        draftTitle = titleCustomInput.value;
+      });
+    }
     if (dateInput) {
-      dateInput.addEventListener('input', () => { draftDate = dateInput.value; });
+      dateInput.addEventListener('input', () => {
+        draftDateTouched = true;
+        draftDate = dateInput.value;
+      });
       dateInput.addEventListener('click', () => {
         if (typeof dateInput.showPicker === 'function') {
           try {
@@ -729,8 +798,27 @@
         }
       });
     }
-    if (oppInput) oppInput.addEventListener('input', () => { draftOpponent = oppInput.value; updateOppVsLabel(); });
-    if (oppShortInput) oppShortInput.addEventListener('input', () => { draftOpponentShort = oppShortInput.value; updateOppVsLabel(); });
+    if (oppInput) {
+      oppInput.addEventListener('input', () => {
+        draftOpponent = oppInput.value;
+        if (!draftShortTouched && oppShortInput) {
+          const autoShort =
+            global.FutsalUIKit && typeof global.FutsalUIKit.getTeamAcronym === 'function'
+              ? global.FutsalUIKit.getTeamAcronym(oppInput.value)
+              : '';
+          draftOpponentShort = autoShort;
+          oppShortInput.value = autoShort;
+        }
+        updateOppVsLabel();
+      });
+    }
+    if (oppShortInput) {
+      oppShortInput.addEventListener('input', () => {
+        draftOpponentShort = oppShortInput.value;
+        draftShortTouched = oppShortInput.value.trim().length > 0;
+        updateOppVsLabel();
+      });
+    }
     if (notesInput) notesInput.addEventListener('input', () => { draftNotes = notesInput.value; });
     if (halfMinInput) {
       halfMinInput.addEventListener('input', () => {
@@ -751,13 +839,26 @@
     function updateOppPreview() {
       draftOpponentShirt = oppShirtInput.value;
       draftOpponentShorts = oppShortsInput.value;
-      if (oppPreview) {
-        oppPreview.innerHTML = renderKitSVG(draftOpponentShirt, draftOpponentShorts);
+      const curPreview = container.querySelector('#opp-kit-preview');
+      if (curPreview) {
+        curPreview.innerHTML = renderKitSVG(draftOpponentShirt, draftOpponentShorts);
       }
     }
 
-    if (oppShirtInput) oppShirtInput.addEventListener('input', updateOppPreview);
-    if (oppShortsInput) oppShortsInput.addEventListener('input', updateOppPreview);
+    if (oppShirtInput) {
+      oppShirtInput.addEventListener('input', () => {
+        const pal = oppShirtInput.closest('.color-palette');
+        if (pal) pal.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('active'));
+        updateOppPreview();
+      });
+    }
+    if (oppShortsInput) {
+      oppShortsInput.addEventListener('input', () => {
+        const pal = oppShortsInput.closest('.color-palette');
+        if (pal) pal.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('active'));
+        updateOppPreview();
+      });
+    }
 
     container.querySelectorAll('.color-palette .color-swatch').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -796,10 +897,83 @@
 
     bindDraftPickerClicks(container);
 
+    const copyLastBtn = container.querySelector('#btn-draft-copy-last');
+    if (copyLastBtn) {
+      copyLastBtn.addEventListener('click', () => {
+        const prevMatch = global.FutsalState.state.matches.find(
+          (item) => item.id !== editingMatchId && item.squad && Array.isArray(item.squad.starters) && item.squad.starters.length > 0
+        );
+        if (!prevMatch) {
+          showToast('No hay ningún partido anterior para copiar');
+          return;
+        }
+        const selectableIds = new Set(getSelectablePlayers().map((p) => p.id));
+        draftStarters = (prevMatch.squad.starters || []).filter((id) => selectableIds.has(id)).slice(0, 5);
+        draftBench = (prevMatch.squad.bench || []).filter((id) => selectableIds.has(id) && !draftStarters.includes(id));
+        draftLineupTouched = true;
+        draftManualGk = Boolean(
+          draftStarters[0] &&
+          (() => {
+            const first = global.FutsalState.getPlayerById(draftStarters[0]);
+            const hasNat = draftStarters.some((id) => {
+              const p = global.FutsalState.getPlayerById(id);
+              return p && p.position === 'Portero';
+            });
+            return hasNat && (!first || first.position !== 'Portero');
+          })()
+        );
+        refreshDraftPickerDom(container);
+        showToast(`Convocatoria copiada de ${prevMatch.title}`);
+      });
+    }
+
+    const autoDraftBtn = container.querySelector('#btn-draft-auto');
+    if (autoDraftBtn) {
+      autoDraftBtn.addEventListener('click', () => {
+        draftLineupTouched = true;
+        draftManualGk = false;
+        applyAutoLineup();
+        refreshDraftPickerDom(container);
+        showToast('Alineación inicial automática aplicada');
+      });
+    }
+
+    const allBenchBtn = container.querySelector('#btn-draft-all-bench');
+    if (allBenchBtn) {
+      allBenchBtn.addEventListener('click', () => {
+        draftLineupTouched = true;
+        draftManualGk = false;
+        draftStarters = [];
+        draftBench = getSelectablePlayers().map((p) => p.id);
+        refreshDraftPickerDom(container);
+      });
+    }
+
+    const clearDraftBtn = container.querySelector('#btn-draft-clear');
+    if (clearDraftBtn) {
+      clearDraftBtn.addEventListener('click', () => {
+        draftLineupTouched = true;
+        draftManualGk = false;
+        draftStarters = [];
+        draftBench = [];
+        refreshDraftPickerDom(container);
+      });
+    }
+
     container.querySelectorAll('[data-venue-choice]').forEach((btn) => {
       btn.addEventListener('click', () => {
         draftVenue = btn.dataset.venueChoice === 'away' ? 'away' : 'home';
-        renderMatchesView();
+        container.querySelectorAll('[data-venue-choice]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.venueChoice === draftVenue);
+        });
+        const banner = container.querySelector('#vs-kit-banner');
+        if (banner) {
+          const oppDisplayName =
+            (oppInput && oppInput.value.trim()) ||
+            (oppShortInput && oppShortInput.value.trim()) ||
+            'Equipo Rival';
+          banner.innerHTML = renderVsBannerInnerHtml(global.FutsalState.state.settings, oppDisplayName);
+        }
       });
     });
 
@@ -820,7 +994,11 @@
           showToast('Selecciona exactamente 5 titulares');
           return;
         }
-        const title = titleInput.value.trim() || 'Partido';
+        const rawTitle =
+          titleInput.value === '__custom__'
+            ? (titleCustomInput ? titleCustomInput.value.trim() : '')
+            : titleInput.value.trim();
+        const title = rawTitle || 'Partido';
         const date = dateInput.value;
         const venue = draftVenue === 'away' ? 'away' : 'home';
         const trackPasses = Boolean(draftTrackPasses);
@@ -829,6 +1007,8 @@
         const notes = notesInput ? notesInput.value.trim() : draftNotes.trim();
         const halfMinutes = Math.max(5, Math.min(60, Number(halfMinInput.value) || 25));
 
+        const submitter = e.submitter || null;
+        const goLive = Boolean(submitter && submitter.dataset && submitter.dataset.goLive === '1');
         if (editingMatch) {
           const updates = {
             title,
@@ -845,15 +1025,22 @@
             updates.halfMinutes = halfMinutes;
             updates.starters = draftStarters;
             updates.bench = draftBench;
+            updates.manualGoalkeeper = draftManualGk;
           }
-          await global.FutsalState.updateMatchInfo(editingMatch.id, updates);
+          const editedId = editingMatch.id;
+          await global.FutsalState.updateMatchInfo(editedId, updates);
           resetDraftForm();
           isFormOpen = false;
+          if (goLive) {
+            global.FutsalState.setActiveMatch(editedId);
+            global.FutsalState.setView('live');
+            return;
+          }
           showToast('Partido actualizado');
           renderMatchesView();
           container.scrollTop = 0;
         } else {
-          await global.FutsalState.createMatch({
+          const created = await global.FutsalState.createMatch({
             title,
             date,
             venue,
@@ -865,10 +1052,16 @@
             opponentColor: oppShirtInput.value,
             opponentShortsColor: oppShortsInput.value,
             starters: draftStarters,
-            bench: draftBench
+            bench: draftBench,
+            manualGoalkeeper: draftManualGk
           });
           resetDraftForm();
           isFormOpen = false;
+          if (goLive && created) {
+            global.FutsalState.setActiveMatch(created.id);
+            global.FutsalState.setView('live');
+            return;
+          }
           showToast('Partido guardado en la lista');
           renderMatchesView();
           container.scrollTop = 0;
@@ -897,11 +1090,23 @@
         draftNotes = m.notes || '';
         draftHalfMinutes =
           m.halfMinutes ||
-          Math.round(((m.liveState.clock && m.liveState.clock.durationMs) || global.FutsalTimer.HALF_DURATION_MS) / 60000);
+          Math.round((((m.liveState && m.liveState.clock && m.liveState.clock.durationMs)) || global.FutsalTimer.HALF_DURATION_MS) / 60000);
+        draftDateTouched = true;
+        draftLineupTouched = true;
+        draftShortTouched = Boolean(m.opponentShortName);
         draftOpponentShirt = m.opponentColor || '#DC2626';
         draftOpponentShorts = m.opponentShortsColor || '#111827';
         draftStarters = m.squad && m.squad.starters ? m.squad.starters.slice() : [];
         draftBench = m.squad && m.squad.bench ? m.squad.bench.slice() : [];
+        draftManualGk = (() => {
+          if (draftStarters.length < 2) return false;
+          const first = global.FutsalState.getPlayerById(draftStarters[0]);
+          const hasNat = draftStarters.some((id) => {
+            const p = global.FutsalState.getPlayerById(id);
+            return p && p.position === 'Portero';
+          });
+          return hasNat && (!first || first.position !== 'Portero');
+        })();
         isFormOpen = true;
         renderMatchesView();
         container.scrollTop = 0;
@@ -998,30 +1203,20 @@
         const id = btn.dataset.delMatch;
         const m = global.FutsalState.state.matches.find((item) => item.id === id);
         if (!m) return;
-        const { escapeHtml, openModal, closeModal } = global.FutsalUIKit;
-        openModal(`
-          <h3 class="modal-title">¿Borrar partido?</h3>
-          <p class="modal-desc">
-            Vas a eliminar <strong>${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}</strong> (${escapeHtml(m.date)}).<br>
-            Se perderán todos los eventos y estadísticas de este encuentro.
-          </p>
-          <div class="modal-actions">
-            <button type="button" id="btn-del-match-cancel" class="btn">Cancelar</button>
-            <button type="button" id="btn-del-match-confirm" class="btn btn-danger">🗑️ Sí, borrar</button>
-          </div>
-        `);
-        const cancelEl = document.getElementById('btn-del-match-cancel');
-        const confirmEl = document.getElementById('btn-del-match-confirm');
-        if (cancelEl) cancelEl.addEventListener('click', closeModal);
-        if (confirmEl) {
-          confirmEl.addEventListener('click', async () => {
-            closeModal();
+        const { escapeHtml, openConfirmModal } = global.FutsalUIKit;
+        openConfirmModal({
+          title: '¿Borrar partido?',
+          message: `Vas a eliminar <strong>${escapeHtml(m.title)} · vs ${escapeHtml(m.opponentName)}</strong> (${escapeHtml(m.date)}).<br>Se perderán todos los eventos y estadísticas de este encuentro.`,
+          confirmText: '🗑️ Sí, borrar',
+          confirmClass: 'btn-danger',
+          lockBackdrop: true,
+          onConfirm: async () => {
             if (editingMatchId === id) resetDraftForm();
             await global.FutsalState.deleteMatch(id);
             showToast('Partido eliminado');
             renderMatchesView();
-          });
-        }
+          }
+        });
       });
     });
   }
@@ -1125,9 +1320,12 @@
     const isAway = global.FutsalState.isMatchAway(match);
     const ourLabel = formatTeamStripLabel(settings.teamName);
     const oppLabel = formatTeamStripLabel(match.opponentName);
+    const liveRef = match.liveState || {};
+    const oppScoreVal = liveRef.opponentScore || 0;
+    const teamScoreVal = liveRef.teamScore || 0;
     const matchupText = isAway
-      ? `${oppLabel} ${match.liveState.opponentScore || 0}:${match.liveState.teamScore || 0} ${ourLabel}`
-      : `${ourLabel} ${match.liveState.teamScore || 0}:${match.liveState.opponentScore || 0} ${oppLabel}`;
+      ? `${oppLabel} ${oppScoreVal}:${teamScoreVal} ${ourLabel}`
+      : `${ourLabel} ${teamScoreVal}:${oppScoreVal} ${oppLabel}`;
 
     container.innerHTML = `
       <div class="page-shell passes-editor-shell">
@@ -1174,14 +1372,16 @@
                         </div>
                         <div class="pass-controls-stack">
                           <div class="pass-control-row is-ok">
-                            <span class="pass-count-badge" data-count-for="passesOk">${ok}</span>
+                            <span class="pass-count-badge" data-count-for="passesOk" data-player-id="${p.id}" title="Toca para editar valor exacto">${ok}</span>
                             <button type="button" class="btn pass-step-minus" data-player-id="${p.id}" data-pass-key="passesOk" data-pass-delta="-1" title="Restar 1 pase acertado" aria-label="Restar 1 pase acertado a ${escapeHtml(p.name)}" ${ok <= 0 ? 'disabled' : ''}>−1</button>
                             <button type="button" class="btn pass-step-plus is-ok" data-player-id="${p.id}" data-pass-key="passesOk" data-pass-delta="1">+1 OK</button>
+                            <button type="button" class="btn pass-step-five is-ok" data-player-id="${p.id}" data-pass-key="passesOk" data-pass-delta="5">+5</button>
                           </div>
                           <div class="pass-control-row is-fail">
-                            <span class="pass-count-badge" data-count-for="passesFail">${fail}</span>
+                            <span class="pass-count-badge" data-count-for="passesFail" data-player-id="${p.id}" title="Toca para editar valor exacto">${fail}</span>
                             <button type="button" class="btn pass-step-minus" data-player-id="${p.id}" data-pass-key="passesFail" data-pass-delta="-1" title="Restar 1 pase fallado" aria-label="Restar 1 pase fallado a ${escapeHtml(p.name)}" ${fail <= 0 ? 'disabled' : ''}>−1</button>
                             <button type="button" class="btn pass-step-plus is-fail" data-player-id="${p.id}" data-pass-key="passesFail" data-pass-delta="1">+1 Fall.</button>
+                            <button type="button" class="btn pass-step-five is-fail" data-player-id="${p.id}" data-pass-key="passesFail" data-pass-delta="5">+5</button>
                           </div>
                         </div>
                       </div>
@@ -1214,26 +1414,19 @@
 
     const undoBtn = container.querySelector('#btn-passes-undo');
     if (undoBtn) {
-      let undoBusy = false;
-      undoBtn.addEventListener('click', async () => {
-        if (undoBusy) return;
+      undoBtn.addEventListener('click', () => {
         const last = passesUndoStack.pop();
         if (!last) return;
-        undoBusy = true;
-        try {
-          vibrateTap(10);
-          await global.FutsalState.adjustMatchCounter(match.id, last.key, last.playerId, -last.delta, { silent: true });
-          updatePassCardDom(container, match, last.playerId);
-          updatePassesBannerDom(container, match);
-          showToast('Último pase deshecho');
-        } finally {
-          undoBusy = false;
-        }
+        vibrateTap(10);
+        global.FutsalState.adjustMatchCounter(match.id, last.key, last.playerId, -last.delta, { silent: true });
+        updatePassCardDom(container, match, last.playerId);
+        updatePassesBannerDom(container, match);
+        showToast('Último pase deshecho');
       });
     }
 
     container.querySelectorAll('[data-pass-key]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', () => {
         const playerId = btn.dataset.playerId;
         const key = btn.dataset.passKey;
         const delta = Number(btn.dataset.passDelta || 0);
@@ -1241,7 +1434,7 @@
 
         const c = (match.liveState && match.liveState.counters) || {};
         const prev = Number((c[key] && c[key][playerId]) || 0);
-        const next = await global.FutsalState.adjustMatchCounter(match.id, key, playerId, delta, { silent: true });
+        const next = global.FutsalState.adjustMatchCounter(match.id, key, playerId, delta, { silent: true });
         if (next === null || next === prev) return;
 
         vibrateTap(delta > 0 ? 15 : 8);
@@ -1250,6 +1443,57 @@
 
         updatePassCardDom(container, match, playerId);
         updatePassesBannerDom(container, match);
+      });
+    });
+
+    container.querySelectorAll('.pass-count-badge[data-count-for]').forEach((badge) => {
+      badge.addEventListener('click', () => {
+        const playerId = badge.dataset.playerId;
+        const key = badge.dataset.countFor;
+        if (!playerId || !key) return;
+        const pl = global.FutsalState.getPlayerById(playerId);
+        const c = (match.liveState && match.liveState.counters) || {};
+        const prev = Number((c[key] && c[key][playerId]) || 0);
+        const { openModal, closeModal, escapeHtml } = global.FutsalUIKit;
+        const label = key === 'passesOk' ? 'Pases OK' : 'Pases fallados';
+        openModal(`
+          <h3 class="modal-title">${escapeHtml(label)} · ${pl ? `${pl.number} ${escapeHtml(pl.name)}` : 'Jugador'}</h3>
+          <form id="pass-exact-form" class="form-grid" style="margin-top:8px;">
+            <div class="field">
+              <label for="pass-exact-val">Cantidad exacta</label>
+              <input id="pass-exact-val" type="number" min="0" max="999" value="${prev}" required />
+            </div>
+            <div class="modal-actions">
+              <button type="button" class="btn" id="btn-pass-exact-cancel">Cancelar</button>
+              <button type="submit" class="btn btn-primary">Aplicar</button>
+            </div>
+          </form>
+        `);
+        const inp = document.getElementById('pass-exact-val');
+        if (inp) {
+          inp.focus();
+          inp.select();
+        }
+        const cancelB = document.getElementById('btn-pass-exact-cancel');
+        if (cancelB) cancelB.addEventListener('click', closeModal);
+        const exactF = document.getElementById('pass-exact-form');
+        if (exactF) {
+          exactF.addEventListener('submit', (ev) => {
+            ev.preventDefault();
+            const targetVal = Math.max(0, Math.min(999, parseInt(inp ? inp.value : String(prev), 10) || 0));
+            const diff = targetVal - prev;
+            if (diff !== 0) {
+              const next = global.FutsalState.adjustMatchCounter(match.id, key, playerId, diff, { silent: true });
+              if (next !== null && next !== prev) {
+                passesUndoStack.push({ playerId, key, delta: next - prev });
+                if (passesUndoStack.length > 60) passesUndoStack.shift();
+                updatePassCardDom(container, match, playerId);
+                updatePassesBannerDom(container, match);
+              }
+            }
+            closeModal();
+          });
+        }
       });
     });
   }

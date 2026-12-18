@@ -28,10 +28,16 @@
     return (0.299 * r + 0.587 * g + 0.114 * b) < 72;
   }
 
+  function sanitizeHexColor(raw, fallback) {
+    const s = String(raw || '').trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s) || /^#[0-9a-fA-F]{3}$/.test(s)) return s;
+    return fallback;
+  }
+
   function renderKitSVG(shirtColor, shortsColor, extraClass) {
-    const shirt = shirtColor || '#2563EB';
-    const shorts = shortsColor || '#111827';
-    const cls = extraClass ? 'kit-svg ' + extraClass : 'kit-svg';
+    const shirt = sanitizeHexColor(shirtColor, '#2563EB');
+    const shorts = sanitizeHexColor(shortsColor, '#111827');
+    const cls = extraClass ? 'kit-svg ' + escapeHtml(extraClass) : 'kit-svg';
     const collarStroke = isDarkHex(shirt) ? '#CBD5E1' : '#0F172A';
 
     return `
@@ -51,10 +57,14 @@
   function renderJerseySVG(number, options) {
     const opts = options || {};
     const isGk = Boolean(opts.isGoalkeeper);
-    const shirt = isGk ? (opts.gkShirtColor || '#FACC15') : (opts.shirtColor || '#111827');
-    const numColor = isGk ? (opts.gkNumberColor || '#111827') : (opts.numberColor || '#C9A449');
+    const shirt = isGk
+      ? sanitizeHexColor(opts.gkShirtColor, '#FACC15')
+      : sanitizeHexColor(opts.shirtColor, '#111827');
+    const numColor = isGk
+      ? sanitizeHexColor(opts.gkNumberColor, '#111827')
+      : sanitizeHexColor(opts.numberColor, '#C9A449');
     const outlineColor = isGk ? '#111827' : '#0B1120';
-    const cls = opts.extraClass ? 'jersey-svg ' + opts.extraClass : 'jersey-svg';
+    const cls = opts.extraClass ? 'jersey-svg ' + escapeHtml(opts.extraClass) : 'jersey-svg';
     const numStr = String(number === null || number === undefined ? '' : number);
     const fontSize = numStr.length >= 2 ? 19 : 22;
 
@@ -126,12 +136,15 @@
     }, 2200);
   }
 
-  function openModal(htmlContent) {
+  function openModal(htmlContent, options) {
+    const opts = options || {};
     const backdrop = document.getElementById('modal-backdrop');
     const card = document.getElementById('modal-card');
     if (!backdrop || !card) return;
-    card.classList.remove('is-wide-modal');
+    card.classList.toggle('is-wide-modal', Boolean(opts.wide));
+    backdrop.dataset.locked = opts.lockBackdrop ? '1' : '0';
     card.innerHTML = htmlContent;
+    card.scrollTop = 0;
     backdrop.classList.add('open');
   }
 
@@ -139,7 +152,10 @@
     const backdrop = document.getElementById('modal-backdrop');
     const card = document.getElementById('modal-card');
     if (card) card.classList.remove('is-wide-modal');
-    if (backdrop) backdrop.classList.remove('open');
+    if (backdrop) {
+      backdrop.dataset.locked = '0';
+      backdrop.classList.remove('open');
+    }
   }
 
   function openConfirmModal(options) {
@@ -155,14 +171,28 @@
         <button type="button" class="btn" id="ui-confirm-no">${escapeHtml(cancelText)}</button>
         <button type="button" class="btn ${confirmClass}" id="ui-confirm-yes">${escapeHtml(confirmText)}</button>
       </div>
-    `);
-    document.getElementById('ui-confirm-no').addEventListener('click', closeModal);
-    document.getElementById('ui-confirm-yes').addEventListener('click', async () => {
-      closeModal();
-      if (typeof options.onConfirm === 'function') {
-        await options.onConfirm();
-      }
-    });
+    `, { lockBackdrop: Boolean(options.lockBackdrop) });
+    const noBtn = document.getElementById('ui-confirm-no');
+    const yesBtn = document.getElementById('ui-confirm-yes');
+    if (noBtn) noBtn.addEventListener('click', closeModal);
+    if (yesBtn) {
+      yesBtn.addEventListener('click', async () => {
+        if (yesBtn.disabled) return;
+        yesBtn.disabled = true;
+        if (noBtn) noBtn.disabled = true;
+        try {
+          if (typeof options.onConfirm === 'function') {
+            await options.onConfirm();
+          }
+          closeModal();
+        } catch (err) {
+          console.error('Error en confirmación:', err);
+          yesBtn.disabled = false;
+          if (noBtn) noBtn.disabled = false;
+          showToast('No se pudo completar la acción');
+        }
+      });
+    }
   }
 
   function getTeamAcronym(fullName, shortName) {

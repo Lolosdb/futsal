@@ -23,7 +23,7 @@
   }
 
   function pct(part, total) {
-    if (!total) return '0%';
+    if (!total) return '—';
     return Math.round((part / total) * 100) + '%';
   }
 
@@ -102,9 +102,15 @@
         row.assists > 0 ||
         row.passesOk > 0 ||
         row.passesFail > 0 ||
+        row.turnovers > 0 ||
         row.shotsOn > 0 ||
         row.shotsOff > 0 ||
+        row.dribbleOk > 0 ||
+        row.recoveries > 0 ||
+        row.foulsCommitted > 0 ||
+        row.foulsReceived > 0 ||
         row.saves > 0 ||
+        row.goalsConceded > 0 ||
         row.yellow > 0 ||
         row.red > 0;
 
@@ -116,8 +122,21 @@
       });
     });
 
+    const getJNum = (t) => {
+      const m = String(t || '').match(/\d+/);
+      const n = m ? parseInt(m[0], 10) : Number.MAX_SAFE_INTEGER;
+      return n < 1000 ? n : Number.MAX_SAFE_INTEGER;
+    };
+
     // Más recientes / mayor jornada primero
     history.sort((a, b) => {
+      const ja = getJNum(a.match.title);
+      const jb = getJNum(b.match.title);
+      if (ja !== jb) {
+        if (ja === Number.MAX_SAFE_INTEGER) return -1;
+        if (jb === Number.MAX_SAFE_INTEGER) return 1;
+        return jb - ja;
+      }
       const da = String(a.match.date || '');
       const db = String(b.match.date || '');
       if (da !== db) return db.localeCompare(da);
@@ -225,9 +244,9 @@
                       : row.assists;
 
                     return `
-                      <button type="button" class="roster-card is-status-${st.key}" data-open-player="${p.id}">
+                      <button type="button" class="roster-card is-status-${st.key}" data-open-player="${escapeHtml(p.id)}">
                         <div class="roster-card-head">
-                          <span class="roster-jersey-wrap" aria-label="Dorsal ${p.number}">
+                          <span class="roster-jersey-wrap" aria-label="Dorsal ${escapeHtml(String(p.number))}">
                             ${renderJerseySVG(p.number, {
                               isGoalkeeper: isGk,
                               shirtColor: kitOpts.shirtColor,
@@ -353,7 +372,7 @@
 
           <div class="player-profile-main">
             <div class="player-profile-id">
-              <span class="player-profile-jersey" aria-label="Dorsal ${player.number}">
+              <span class="player-profile-jersey" aria-label="Dorsal ${escapeHtml(String(player.number))}">
                 ${renderJerseySVG(player.number, {
                   isGoalkeeper: isGk,
                   shirtColor: kitOpts.shirtColor,
@@ -428,9 +447,9 @@
               </div>
               <div class="player-kpi">
                 <span class="player-kpi-label">Pases</span>
-                <strong class="player-kpi-val">${s.passesMatches > 0 ? pct(s.passesOk, s.passesOk + s.passesFail) : '—'}</strong>
+                <strong class="player-kpi-val">${s.passesOk + s.passesFail > 0 ? pct(s.passesOk, s.passesOk + s.passesFail) : '—'}</strong>
                 <small class="player-kpi-sub">${
-                  s.passesMatches > 0
+                  s.passesOk + s.passesFail > 0
                     ? `${s.passesOk} OK · ${s.passesFail} fall. · ${s.turnovers} pérd.`
                     : `Sin conteo · ${s.turnovers} pérd.`
                 }</small>
@@ -576,9 +595,29 @@
   function bindPlayerDetailEvents(container, player) {
     const { showToast, openConfirmModal } = global.FutsalUIKit;
 
+    let notesSaveTimer = null;
+    const notesInput = container.querySelector('#player-notes-input');
+    const saveNotesBtn = container.querySelector('#btn-save-player-notes');
+    const saveBadge = container.querySelector('#notes-save-badge');
+
+    const saveDirtyNotesIfNeeded = async (silent) => {
+      if (notesSaveTimer) {
+        clearTimeout(notesSaveTimer);
+        notesSaveTimer = null;
+      }
+      if (notesInput && notesInput.value !== (player.notes || '')) {
+        await global.FutsalState.updatePlayerNotes(player.id, notesInput.value, { silent: Boolean(silent) });
+        if (saveBadge) {
+          saveBadge.textContent = 'Guardado';
+          saveBadge.classList.remove('is-dirty');
+        }
+      }
+    };
+
     const backBtn = container.querySelector('#btn-back-to-squad');
     if (backBtn) {
-      backBtn.addEventListener('click', () => {
+      backBtn.addEventListener('click', async () => {
+        await saveDirtyNotesIfNeeded(true);
         selectedPlayerId = null;
         renderSquadView();
         container.scrollTop = 0;
@@ -587,7 +626,11 @@
 
     const editBtn = container.querySelector('#btn-edit-profile');
     if (editBtn) {
-      editBtn.addEventListener('click', () => openPlayerFormModal(player));
+      editBtn.addEventListener('click', async () => {
+        await saveDirtyNotesIfNeeded(true);
+        const latest = global.FutsalState.getPlayerById(player.id) || player;
+        openPlayerFormModal(latest);
+      });
     }
 
     const delBtn = container.querySelector('#btn-delete-profile');
@@ -603,6 +646,7 @@
           message,
           confirmText: '🗑️ Sí, borrar',
           confirmClass: 'btn-danger',
+          lockBackdrop: true,
           onConfirm: async () => {
             await global.FutsalState.deletePlayer(player.id);
             selectedPlayerId = null;
@@ -617,6 +661,7 @@
       btn.addEventListener('click', async () => {
         const nextStatus = btn.dataset.setStatus;
         if (global.FutsalState.getPlayerStatus(player) === nextStatus) return;
+        await saveDirtyNotesIfNeeded(true);
         const updated = await global.FutsalState.setPlayerStatus(player.id, nextStatus);
         if (updated) {
           const meta = STATUS_META[nextStatus] || STATUS_META.active;
@@ -625,21 +670,28 @@
       });
     });
 
-    const notesInput = container.querySelector('#player-notes-input');
-    const saveNotesBtn = container.querySelector('#btn-save-player-notes');
-    const saveBadge = container.querySelector('#notes-save-badge');
-
-    if (notesInput && saveBadge) {
+    if (notesInput) {
       notesInput.addEventListener('input', () => {
         const dirty = notesInput.value !== (player.notes || '');
-        saveBadge.textContent = dirty ? 'Sin guardar' : 'Guardado';
-        saveBadge.classList.toggle('is-dirty', dirty);
+        if (saveBadge) {
+          saveBadge.textContent = dirty ? 'Guardando…' : 'Guardado';
+          saveBadge.classList.toggle('is-dirty', dirty);
+        }
+        if (notesSaveTimer) clearTimeout(notesSaveTimer);
+        if (dirty) {
+          notesSaveTimer = setTimeout(() => {
+            saveDirtyNotesIfNeeded(true);
+          }, 600);
+        }
+      });
+      notesInput.addEventListener('blur', () => {
+        saveDirtyNotesIfNeeded(true);
       });
     }
 
     if (saveNotesBtn && notesInput) {
       saveNotesBtn.addEventListener('click', async () => {
-        await global.FutsalState.updatePlayerNotes(player.id, notesInput.value);
+        await saveDirtyNotesIfNeeded(false);
         showToast('Nota guardada');
       });
     }
@@ -649,13 +701,15 @@
     const { settings } = global.FutsalState.state;
     const { openModal, closeModal, escapeHtml, renderKitSVG, PRESET_COLORS, showToast } = global.FutsalUIKit;
     const shortTag = (settings.teamShortName || '').trim();
+    const curShirt = String(settings.shirtColor || '#2563EB');
+    const curShorts = String(settings.shortsColor || '#111827');
 
     openModal(`
       <h3 class="modal-title">👕 Vestuario del equipo</h3>
       <form id="modal-locker-form" class="form-stack">
         <div class="locker-modal-preview">
           <div id="modal-kit-preview" class="squad-preview-kit">
-            ${renderKitSVG(settings.shirtColor, settings.shortsColor, 'kit-svg-lg')}
+            ${renderKitSVG(curShirt, curShorts, 'kit-svg-lg')}
           </div>
           <div class="locker-modal-preview-text">
             <div class="squad-preview-kicker">Equipación oficial</div>
@@ -676,22 +730,22 @@
 
         <div class="kit-pick-box field">
           <label>Camiseta</label>
-          <input type="hidden" id="cfg-shirt-color" value="${escapeHtml(settings.shirtColor)}" />
+          <input type="hidden" id="cfg-shirt-color" value="${escapeHtml(curShirt)}" />
           <div class="color-palette" data-target="shirt">
             ${PRESET_COLORS.map(
               (c) =>
-                `<button type="button" class="color-swatch ${settings.shirtColor.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}" data-color="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>`
+                `<button type="button" class="color-swatch ${curShirt.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}" data-color="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>`
             ).join('')}
           </div>
         </div>
 
         <div class="kit-pick-box field">
           <label>Pantalón</label>
-          <input type="hidden" id="cfg-shorts-color" value="${escapeHtml(settings.shortsColor)}" />
+          <input type="hidden" id="cfg-shorts-color" value="${escapeHtml(curShorts)}" />
           <div class="color-palette" data-target="shorts">
             ${PRESET_COLORS.map(
               (c) =>
-                `<button type="button" class="color-swatch ${settings.shortsColor.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}" data-color="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>`
+                `<button type="button" class="color-swatch ${curShorts.toLowerCase() === c.hex.toLowerCase() ? 'active' : ''}" data-color="${c.hex}" title="${c.name}" style="background:${c.hex};"></button>`
             ).join('')}
           </div>
         </div>
@@ -760,8 +814,9 @@
 
   function openPlayerFormModal(player) {
     const isEdit = Boolean(player);
-    const { openModal, closeModal, escapeHtml, showToast } = global.FutsalUIKit;
+    const { openModal, closeModal, openConfirmModal, escapeHtml, showToast } = global.FutsalUIKit;
     const currentStatus = isEdit ? global.FutsalState.getPlayerStatus(player) : 'active';
+    const currentPos = isEdit && POSITIONS.includes(player.position) ? player.position : POSITIONS[2];
     const currentFoot = isEdit ? player.foot || '' : '';
     const isCaptain = isEdit ? Boolean(player.isCaptain) : false;
 
@@ -771,7 +826,7 @@
         <div class="player-modal-top-grid">
           <div class="field">
             <label for="pl-number">Dorsal</label>
-            <input id="pl-number" type="number" min="0" max="99" required value="${isEdit ? player.number : ''}" placeholder="10" />
+            <input id="pl-number" type="number" min="0" max="99" step="1" inputmode="numeric" required value="${isEdit ? escapeHtml(String(player.number)) : ''}" placeholder="10" />
           </div>
           <div class="field">
             <label for="pl-name">Nombre / Apodo</label>
@@ -779,64 +834,114 @@
           </div>
         </div>
 
-        <div class="player-modal-two-grid">
-          <div class="field">
-            <label for="pl-position">Demarcación</label>
-            <select id="pl-position">
-              ${POSITIONS.map(
-                (pos) => `<option value="${pos}" ${isEdit && player.position === pos ? 'selected' : ''}>${pos}</option>`
-              ).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label for="pl-foot">Pie hábil (opcional)</label>
-            <select id="pl-foot">
-              ${FOOTS.map(
-                (f) => `<option value="${f}" ${currentFoot === f ? 'selected' : ''}>${f || '— Sin indicar —'}</option>`
-              ).join('')}
-            </select>
+        <div class="field">
+          <label>Demarcación</label>
+          <input id="pl-position" type="hidden" value="${escapeHtml(currentPos)}" />
+          <div class="modal-seg-group" data-seg-target="pl-position" role="group" aria-label="Demarcación">
+            ${POSITIONS.map(
+              (pos) =>
+                `<button type="button" class="modal-seg-btn ${currentPos === pos ? 'active' : ''}" data-seg-val="${escapeHtml(pos)}">${escapeHtml(pos)}</button>`
+            ).join('')}
           </div>
         </div>
 
-        <div class="player-modal-two-grid">
-          <div class="field">
-            <label for="pl-status">Estado</label>
-            <select id="pl-status">
-              ${['active', 'injured', 'suspended', 'inactive']
-                .map((k) => `<option value="${k}" ${currentStatus === k ? 'selected' : ''}>${STATUS_META[k].label}</option>`)
-                .join('')}
-            </select>
-          </div>
-          <div class="field player-captain-field">
-            <label>Rol en equipo</label>
-            <label class="captain-toggle-row" for="pl-captain">
-              <input id="pl-captain" type="checkbox" ${isCaptain ? 'checked' : ''} />
-              <span>© Capitán del equipo</span>
-            </label>
+        <div class="field">
+          <label>Pie hábil (opcional)</label>
+          <input id="pl-foot" type="hidden" value="${escapeHtml(currentFoot)}" />
+          <div class="modal-seg-group" data-seg-target="pl-foot" role="group" aria-label="Pie hábil">
+            ${FOOTS.map(
+              (f) =>
+                `<button type="button" class="modal-seg-btn ${currentFoot === f ? 'active' : ''}" data-seg-val="${escapeHtml(f)}">${escapeHtml(f || 'Sin indicar')}</button>`
+            ).join('')}
           </div>
         </div>
+
+        <div class="field">
+          <label>Estado</label>
+          <input id="pl-status" type="hidden" value="${escapeHtml(currentStatus)}" />
+          <div class="modal-seg-group" data-seg-target="pl-status" role="group" aria-label="Estado del jugador">
+            ${['active', 'injured', 'suspended', 'inactive']
+              .map(
+                (k) =>
+                  `<button type="button" class="modal-seg-btn ${currentStatus === k ? 'active' : ''}" data-seg-val="${k}">${STATUS_META[k].label}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="field player-captain-field">
+          <label>Rol en equipo</label>
+          <label class="captain-toggle-row" for="pl-captain">
+            <input id="pl-captain" type="checkbox" ${isCaptain ? 'checked' : ''} />
+            <span>© Capitán del equipo</span>
+          </label>
+        </div>
+
+        <div id="pl-duplicate-warn" class="modal-inline-warn hidden" role="alert"></div>
 
         <div class="modal-actions">
           <button type="button" class="btn" id="btn-pl-cancel">Cancelar</button>
           <button type="submit" class="btn btn-success">${isEdit ? '💾 Guardar cambios' : '➕ Añadir a plantilla'}</button>
         </div>
       </form>
-    `);
+    `, { wide: true });
+
+    document.querySelectorAll('#modal-player-form .modal-seg-group').forEach((grp) => {
+      const targetId = grp.dataset.segTarget;
+      const hiddenEl = document.getElementById(targetId);
+      grp.querySelectorAll('.modal-seg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (hiddenEl) hiddenEl.value = btn.dataset.segVal || '';
+          grp.querySelectorAll('.modal-seg-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+        });
+      });
+    });
 
     const cancelBtn = document.getElementById('btn-pl-cancel');
     if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+    const dupWarn = document.getElementById('pl-duplicate-warn');
+    const numInputEl = document.getElementById('pl-number');
+    let duplicateConfirmedForNum = null;
+    if (numInputEl && dupWarn) {
+      numInputEl.addEventListener('input', () => {
+        duplicateConfirmedForNum = null;
+        dupWarn.classList.add('hidden');
+        dupWarn.innerHTML = '';
+      });
+    }
 
     const form = document.getElementById('modal-player-form');
     if (form) {
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const number = Number(document.getElementById('pl-number').value);
+        const rawNum = String(document.getElementById('pl-number').value || '').trim();
+        const number = Number(rawNum);
         const name = document.getElementById('pl-name').value.trim();
         const position = document.getElementById('pl-position').value;
         const foot = document.getElementById('pl-foot').value;
         const status = document.getElementById('pl-status').value;
         const captain = document.getElementById('pl-captain').checked;
+        if (!rawNum || !Number.isInteger(number) || number < 0 || number > 99) {
+          showToast('El dorsal debe ser un número entero entre 0 y 99');
+          return;
+        }
         if (!name) return;
+
+        const doSavePlayer = async () => {
+          await global.FutsalState.savePlayer({
+            id: isEdit ? player.id : undefined,
+            number,
+            name,
+            position,
+            foot,
+            status,
+            isCaptain: captain
+          });
+          closeModal();
+          showToast(isEdit ? 'Jugador actualizado' : 'Jugador añadido a la plantilla');
+        };
 
         const duplicate = global.FutsalState.state.players.find(
           (p) =>
@@ -844,24 +949,24 @@
             (!isEdit || p.id !== player.id) &&
             global.FutsalState.getPlayerStatus(p) !== 'inactive'
         );
-        if (duplicate) {
-          if (!confirm(`Ya existe ${duplicate.number} ${duplicate.name} con ese dorsal. ¿Guardar igualmente?`)) {
-            return;
+        if (duplicate && duplicateConfirmedForNum !== number && dupWarn) {
+          dupWarn.innerHTML = `
+            <span>⚠️ Ya existe <strong>${escapeHtml(String(duplicate.number))} ${escapeHtml(duplicate.name)}</strong> con ese dorsal. Cambia el dorsal arriba o pulsa:</span>
+            <button type="button" class="btn btn-sm btn-warning" id="btn-pl-force-dup">Usar dorsal repetido igualmente</button>
+          `;
+          dupWarn.classList.remove('hidden');
+          const forceBtn = document.getElementById('btn-pl-force-dup');
+          if (forceBtn) {
+            forceBtn.addEventListener('click', async () => {
+              duplicateConfirmedForNum = number;
+              await doSavePlayer();
+            });
           }
+          if (numInputEl) numInputEl.focus();
+          return;
         }
 
-        await global.FutsalState.savePlayer({
-          id: isEdit ? player.id : undefined,
-          number,
-          name,
-          position,
-          foot,
-          status,
-          isCaptain: captain
-        });
-
-        closeModal();
-        showToast(isEdit ? 'Jugador actualizado' : 'Jugador añadido a la plantilla');
+        await doSavePlayer();
       });
     }
   }

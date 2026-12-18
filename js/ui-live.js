@@ -8,14 +8,18 @@
   let notifiedHalftimeEnd = false;
   const notifiedPenalties = new Set();
 
+  let wakeLockWarned = false;
   async function syncWakeLock() {
-    const isLiveActive =
-      global.FutsalState &&
-      global.FutsalState.state &&
-      global.FutsalState.state.activeView === 'live';
+    const st = global.FutsalState && global.FutsalState.state;
+    const activeMatch = global.FutsalState && typeof global.FutsalState.getActiveMatch === 'function'
+      ? global.FutsalState.getActiveMatch()
+      : null;
+    const isLivePlayable =
+      Boolean(st && st.activeView === 'live') &&
+      Boolean(activeMatch && activeMatch.status !== 'finished' && activeMatch.status !== 'halftime');
     if (!('wakeLock' in navigator)) return;
 
-    if (isLiveActive && document.visibilityState === 'visible') {
+    if (isLivePlayable && document.visibilityState === 'visible') {
       if (!wakeLockSentinel) {
         try {
           wakeLockSentinel = await navigator.wakeLock.request('screen');
@@ -23,7 +27,12 @@
             wakeLockSentinel = null;
           });
         } catch (_err) {
-          // Ignorar si el navegador/sistema deniega WakeLock
+          if (!wakeLockWarned && activeMatch && (activeMatch.status === 'half1' || activeMatch.status === 'half2')) {
+            wakeLockWarned = true;
+            if (global.FutsalUIKit && typeof global.FutsalUIKit.showToast === 'function') {
+              global.FutsalUIKit.showToast('Aviso: la tablet puede apagar la pantalla si no la tocas');
+            }
+          }
         }
       }
     } else if (wakeLockSentinel) {
@@ -86,6 +95,8 @@
     if (startBtn) startBtn.classList.toggle('needs-start', showPausedWarn);
     const pausedPill = document.getElementById('meta-paused-pill');
     if (pausedPill) pausedPill.style.display = showPausedWarn ? '' : 'none';
+    const clockPausedTag = document.getElementById('clock-paused-tag');
+    if (clockPausedTag) clockPausedTag.style.display = showPausedWarn ? '' : 'none';
 
     const htPhaseBtn = document.querySelector('.phase-btn[data-phase="halftime"]');
     if (htPhaseBtn) {
@@ -140,11 +151,20 @@
 
     // Sanciones de expulsión de 2 minutos en pista
     const livePenalties = global.FutsalState.getLivePenalties(match, now);
+    const activePenIds = new Set(livePenalties.map((p) => p.id));
+    Array.from(notifiedPenalties).forEach((id) => {
+      if (!activePenIds.has(id)) notifiedPenalties.delete(id);
+    });
+    const recentGoalRelease =
+      Boolean(global.FutsalState.state.lastPenaltyReleasedAt) &&
+      now - global.FutsalState.state.lastPenaltyReleasedAt < 2500;
     livePenalties.forEach((pen) => {
       if (pen.liveRemainingMs === 0 && !notifiedPenalties.has(pen.id)) {
         notifiedPenalties.add(pen.id);
-        global.FutsalUIKit.showToast('✅ 2:00 cumplidos: ya puede entrar el 5.º jugador');
-        global.FutsalUIKit.vibrateTap([120, 60, 120]);
+        if (!recentGoalRelease) {
+          global.FutsalUIKit.showToast('✅ 2:00 cumplidos: ya puede entrar el 5.º jugador');
+          global.FutsalUIKit.vibrateTap([120, 60, 120]);
+        }
       }
       const penEl = document.querySelector(`[data-penalty-timer="${pen.id}"]`);
       if (penEl) {
@@ -450,17 +470,29 @@
       });
     });
 
-    overlay.querySelector('#ht-start-second-half').addEventListener('click', async () => {
-      global.FutsalUIKit.vibrateTap(25);
-      await global.FutsalState.closeHalftimeOverlay(true);
-      global.FutsalUIKit.showToast('▶ 2.ª Parte en marcha');
-    });
+    const htStartBtn = overlay.querySelector('#ht-start-second-half');
+    const htDismissBtn = overlay.querySelector('#ht-dismiss-only');
+    if (htStartBtn) {
+      htStartBtn.addEventListener('click', async () => {
+        if (htStartBtn.disabled) return;
+        htStartBtn.disabled = true;
+        if (htDismissBtn) htDismissBtn.disabled = true;
+        global.FutsalUIKit.vibrateTap(25);
+        await global.FutsalState.closeHalftimeOverlay(true);
+        global.FutsalUIKit.showToast('▶ 2.ª Parte en marcha');
+      });
+    }
 
-    overlay.querySelector('#ht-dismiss-only').addEventListener('click', async () => {
-      global.FutsalUIKit.vibrateTap(15);
-      await global.FutsalState.closeHalftimeOverlay(false);
-      global.FutsalUIKit.showToast('2.ª Parte preparada (pulsa ▶ cuando pite)');
-    });
+    if (htDismissBtn) {
+      htDismissBtn.addEventListener('click', async () => {
+        if (htDismissBtn.disabled) return;
+        htDismissBtn.disabled = true;
+        if (htStartBtn) htStartBtn.disabled = true;
+        global.FutsalUIKit.vibrateTap(15);
+        await global.FutsalState.closeHalftimeOverlay(false);
+        global.FutsalUIKit.showToast('2.ª Parte preparada (pulsa ▶ cuando pite)');
+      });
+    }
   }
 
   function getValidPinnedPlayer(match) {
@@ -522,6 +554,69 @@
     bindUnpinButtons(container);
   }
 
+  function updateSubSelectionDom(container, match) {
+    const { state } = global.FutsalState;
+    const enteringId = state.subEnteringId || null;
+    const multiOn = Boolean(state.multiSubMode);
+    const courtCount = (match.liveState && match.liveState.onCourtIds ? match.liveState.onCourtIds.length : 0);
+
+    container.querySelectorAll('[data-bench-player]').forEach((btn) => {
+      const bId = btn.dataset.benchPlayer;
+      const isEntering = enteringId === bId;
+      btn.classList.toggle('entering', isEntering);
+      const subLine = btn.querySelector('.player-subline');
+      if (subLine) {
+        const existingTag = subLine.querySelector('.tag-entra');
+        if (isEntering && !existingTag) {
+          const span = document.createElement('span');
+          span.className = 'tag-entra';
+          span.textContent = 'ENTRA';
+          subLine.appendChild(span);
+        } else if (!isEntering && existingTag) {
+          existingTag.remove();
+        }
+      }
+    });
+
+    container.querySelectorAll('[data-court-player]').forEach((row) => {
+      row.classList.toggle('sub-target', Boolean(enteringId));
+    });
+
+    const emptySlot = container.querySelector('[data-court-enter-slot]');
+    if (emptySlot) {
+      emptySlot.classList.toggle('sub-target', Boolean(enteringId));
+      const nameEl = emptySlot.querySelector('.player-name');
+      if (nameEl) nameEl.textContent = enteringId ? 'Entrar aquí (5.º)' : 'Hueco libre';
+      const subText = emptySlot.querySelector('.player-subline > span:not(.penalty-chip)');
+      if (subText) subText.textContent = enteringId ? 'Toca para entrar' : 'Elige suplente';
+    }
+
+    const multiBtn = container.querySelector('#btn-multi-sub');
+    if (multiBtn) {
+      multiBtn.classList.toggle('active', multiOn);
+      multiBtn.textContent = multiOn ? 'Listo' : 'Multi';
+    }
+
+    const multiBanner = container.querySelector('#multi-sub-banner');
+    if (multiBanner) {
+      multiBanner.classList.toggle('hidden', !multiOn);
+    }
+
+    const courtHint = container.querySelector('#court-header-hint');
+    if (courtHint) {
+      if (enteringId) {
+        courtHint.classList.add('is-sub-hint');
+        courtHint.textContent = courtCount < 5 ? 'Toca hueco o pista' : 'Elige sale';
+      } else if (multiOn) {
+        courtHint.classList.add('is-sub-hint');
+        courtHint.textContent = '';
+      } else {
+        courtHint.classList.remove('is-sub-hint');
+        courtHint.textContent = '1 toque';
+      }
+    }
+  }
+
   function renderLiveView(reason) {
     const container = document.getElementById('view-live');
     if (!container || !container.classList.contains('active')) return;
@@ -532,6 +627,7 @@
 
     if (!match) {
       renderedLiveMatchId = null;
+      syncWakeLock();
       container.innerHTML = `
         <div class="card empty-live-card">
           <h2>No hay ningún partido activo</h2>
@@ -549,6 +645,7 @@
       renderedLiveMatchId === match.id &&
       container.querySelector('#live-clock-display')
     ) {
+      syncWakeLock(match);
       updateLiveLightControls(container, match);
       return;
     }
@@ -563,6 +660,15 @@
     }
 
     if (
+      reason === 'sub_select' &&
+      renderedLiveMatchId === match.id &&
+      container.querySelector('.court-list')
+    ) {
+      updateSubSelectionDom(container, match);
+      return;
+    }
+
+    if (
       reason === 'halftime_timer' &&
       renderedLiveMatchId === match.id &&
       container.querySelector('#halftime-overlay')
@@ -573,7 +679,7 @@
 
     renderedLiveMatchId = match.id;
     syncWakeLock();
-    if (state.multiSubMode) {
+    if (match.status === 'finished' && state.multiSubMode) {
       state.multiSubMode = false;
     }
     const live = match.liveState;
@@ -842,15 +948,18 @@
             </div>
 
             <div class="clock-panel">
-              <div id="live-clock-display" class="clock-display ${live.clock.running ? 'running' : ''} ${isFinished ? 'readonly' : ''}" title="${isFinished ? 'Partido finalizado' : 'Tocar para ajustar tiempo manualmente'}">
-                ${global.FutsalTimer.formatClock(remMs)}
+              <div class="clock-display-wrap">
+                <div id="live-clock-display" class="clock-display ${live.clock.running ? 'running' : ''} ${isFinished ? 'readonly' : ''}" title="${isFinished ? 'Partido finalizado' : 'Tocar para ajustar tiempo manualmente'}">
+                  ${global.FutsalTimer.formatClock(remMs)}
+                </div>
+                <span class="clock-paused-tag" id="clock-paused-tag" style="${!live.clock.running && match.status !== 'finished' && match.status !== 'halftime' && remMs > 0 ? '' : 'display:none;'}">PAUSADO</span>
               </div>
               <div class="clock-divider" aria-hidden="true"></div>
               <div class="clock-buttons">
-                <button type="button" id="btn-clock-start" class="btn-clock-icon btn-clock-play btn-clock-lg" title="Iniciar reloj" aria-label="Iniciar reloj" ${live.clock.running ? 'disabled' : ''}>
+                <button type="button" id="btn-clock-start" class="btn-clock-icon btn-clock-play btn-clock-lg" title="${isFinished ? 'Partido finalizado' : 'Iniciar reloj'}" aria-label="Iniciar reloj" ${isFinished || live.clock.running ? 'disabled' : ''}>
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 3l9 5-9 5V3z"/></svg>
                 </button>
-                <button type="button" id="btn-clock-pause" class="btn-clock-icon btn-clock-pause btn-clock-lg" title="Pausar reloj" aria-label="Pausar reloj" ${!live.clock.running ? 'disabled' : ''}>
+                <button type="button" id="btn-clock-pause" class="btn-clock-icon btn-clock-pause btn-clock-lg" title="${isFinished ? 'Partido finalizado' : 'Pausar reloj'}" aria-label="Pausar reloj" ${isFinished || !live.clock.running ? 'disabled' : ''}>
                   <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 3h3v10H4V3zm5 0h3v10H9V3z"/></svg>
                 </button>
               </div>
@@ -913,18 +1022,38 @@
           <div class="panel-box court-box">
             <div class="panel-header">
               <span>En Pista (${live.onCourtIds.length})</span>
-              ${
-                isFinished
-                  ? '<span class="zone-hint">Tiempos finales · Solo lectura</span>'
-                  : state.subEnteringId
-                  ? `<span style="font-size:0.7rem; color:#15803D;">${
-                      live.onCourtIds.length < 5
-                        ? 'Toca hueco libre o jugador para CAMBIO'
-                        : 'Toca jugador de pista para CAMBIO'
-                    }</span>`
-                  : '<span class="zone-hint">Toca para seleccionar</span>'
-              }
+              <div class="court-header-actions">
+                ${
+                  !isFinished && live.benchIds.length > 0 && live.onCourtIds.length >= 1
+                    ? `<button type="button" class="btn-multi-sub ${state.multiSubMode ? 'active' : ''}" id="btn-multi-sub" title="Modo cambios múltiples seguidos">${state.multiSubMode ? 'Listo' : 'Multi'}</button>`
+                    : ''
+                }
+                ${
+                  !isFinished && live.onCourtIds.length >= 2
+                    ? '<button type="button" class="btn-gk-switch" id="btn-switch-gk" title="Cambiar quién actúa como portero en pista">Portero</button>'
+                    : ''
+                }
+                ${
+                  isFinished
+                    ? '<span class="zone-hint">Solo lectura</span>'
+                    : state.subEnteringId
+                    ? `<span id="court-header-hint" class="zone-hint is-sub-hint">${
+                        live.onCourtIds.length < 5 ? 'Toca hueco o pista' : 'Elige sale'
+                      }</span>`
+                    : state.multiSubMode
+                    ? '<span id="court-header-hint" class="zone-hint is-sub-hint"></span>'
+                    : '<span id="court-header-hint" class="zone-hint">1 toque</span>'
+                }
+              </div>
             </div>
+            ${
+              !isFinished
+                ? `<div class="multi-sub-banner ${state.multiSubMode ? '' : 'hidden'}" id="multi-sub-banner">
+                    <span>🔄 Cambios múltiples: toca suplente y jugador de pista para rotar seguidos</span>
+                    <button type="button" class="btn btn-sm btn-primary" id="btn-multi-sub-done">Listo</button>
+                  </div>`
+                : ''
+            }
             <div class="court-list court-2x2">
               ${live.onCourtIds
                 .map((pId, idx) => {
@@ -1243,34 +1372,51 @@
                 Cancelar (seguir en el partido)
               </button>
             </div>
-          `);
+          `, { lockBackdrop: true });
 
-          document.getElementById('btn-cancel-finish').addEventListener('click', closeModal);
-          document.getElementById('btn-confirm-finish').addEventListener('click', async () => {
+          const cancelFinBtn = document.getElementById('btn-cancel-finish');
+          const finBtn = document.getElementById('btn-confirm-finish');
+          const finStatsBtn = document.getElementById('btn-confirm-finish-stats');
+          const runFinish = async (openStats) => {
+            if (finBtn.disabled) return;
+            finBtn.disabled = true;
+            finStatsBtn.disabled = true;
+            if (cancelFinBtn) cancelFinBtn.disabled = true;
             await global.FutsalState.setMatchPhase('finished');
             closeModal();
             showToast('Partido finalizado y guardado');
-          });
-          document.getElementById('btn-confirm-finish-stats').addEventListener('click', async () => {
-            await global.FutsalState.setMatchPhase('finished');
-            closeModal();
-            showToast('Partido finalizado y guardado');
-            global.FutsalState.setView('stats');
-          });
+            if (openStats) global.FutsalState.setView('stats');
+          };
+          cancelFinBtn.addEventListener('click', closeModal);
+          finBtn.addEventListener('click', () => runFinish(false));
+          finStatsBtn.addEventListener('click', () => runFinish(true));
           return;
         }
 
         if (phase === match.status) return;
+        if (phase === 'half1' && match.status === 'pre') {
+          showToast('Pulsa ▶ o una acción para iniciar la 1.ª Parte');
+          return;
+        }
+        const remNow = global.FutsalTimer.getRemainingMs(match.liveState.clock);
         const isGoingBackFromSecondHalf =
           (match.status === 'half2' && (phase === 'half1' || phase === 'halftime')) ||
           match.status === 'finished';
-        if (isGoingBackFromSecondHalf) {
+        const isAccidentalForwardJump =
+          (match.status === 'pre' || match.status === 'half1') &&
+          (phase === 'halftime' || phase === 'half2') &&
+          remNow > 0;
+        if (isGoingBackFromSecondHalf || isAccidentalForwardJump) {
           const phaseNames = { half1: '1.ª Parte', halftime: 'Descanso', half2: '2.ª Parte' };
+          const msg = isAccidentalForwardJump
+            ? `Todavía quedan ${global.FutsalTimer.formatClock(remNow)} en el reloj. ¿Seguro que quieres pasar a "${phaseNames[phase] || phase}"?`
+            : `Vas a cambiar el estado actual a "${phaseNames[phase] || phase}". No se perderán los eventos ni las faltas ya registradas.`;
           global.FutsalUIKit.openConfirmModal({
             title: '¿Cambiar fase del partido?',
-            message: `Vas a cambiar el estado actual a "${phaseNames[phase] || phase}". No se perderán los eventos ni las faltas ya registradas.`,
+            message: msg,
             confirmText: `Sí, pasar a ${phaseNames[phase] || phase}`,
             confirmClass: 'btn-primary',
+            lockBackdrop: true,
             onConfirm: async () => {
               const prevStatus = match.status;
               await global.FutsalState.setMatchPhase(phase);
@@ -1304,12 +1450,14 @@
     const pauseBtn = container.querySelector('#btn-clock-pause');
     if (startBtn) {
       startBtn.addEventListener('click', () => {
+        if (match.status === 'finished') return;
         global.FutsalUIKit.vibrateTap(20);
         global.FutsalState.startClock();
       });
     }
     if (pauseBtn) {
       pauseBtn.addEventListener('click', () => {
+        if (match.status === 'finished') return;
         global.FutsalUIKit.vibrateTap(20);
         global.FutsalState.pauseClock();
       });
@@ -1326,6 +1474,7 @@
       const s = totalSec % 60;
       openModal(`
         <h3 class="modal-title">Ajustar Cronómetro</h3>
+        <div class="clock-modal-live-readout" id="clock-modal-live-readout">${global.FutsalTimer.formatClock(rem)}</div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; justify-content:center;">
           <button type="button" class="btn" data-adj="-60">-1 min</button>
           <button type="button" class="btn" data-adj="-10">-10 seg</button>
@@ -1350,10 +1499,27 @@
           <button type="button" class="btn btn-danger btn-sm" id="btn-modal-reset-clock">↺ Reiniciar esta parte a ${durText}</button>
         </div>
       `);
+      const syncClockModalReadout = () => {
+        const curRem = global.FutsalTimer.getRemainingMs(match.liveState.clock);
+        const curTot = Math.ceil(curRem / 1000);
+        const readout = document.getElementById('clock-modal-live-readout');
+        const minIn = document.getElementById('adj-min');
+        const secIn = document.getElementById('adj-sec');
+        if (readout) readout.textContent = global.FutsalTimer.formatClock(curRem);
+        if (minIn) minIn.value = String(Math.floor(curTot / 60));
+        if (secIn) secIn.value = String(curTot % 60);
+      };
       document.querySelectorAll('[data-adj]').forEach((b) => {
         b.addEventListener('click', async () => {
-          await global.FutsalState.adjustClockSeconds(Number(b.dataset.adj));
-          closeModal();
+          if (b.disabled) return;
+          b.disabled = true;
+          try {
+            global.FutsalUIKit.vibrateTap(12);
+            await global.FutsalState.adjustClockSeconds(Number(b.dataset.adj));
+            syncClockModalReadout();
+          } finally {
+            b.disabled = false;
+          }
         });
       });
       document.getElementById('btn-close-modal').addEventListener('click', closeModal);
@@ -1363,14 +1529,19 @@
           message: `El reloj de esta parte volverá a ${durText} y quedará pausado.`,
           confirmText: `Reiniciar a ${durText}`,
           confirmClass: 'btn-danger',
+          lockBackdrop: true,
           onConfirm: async () => {
             await global.FutsalState.resetCurrentHalfClock();
             showToast(`Reloj reiniciado a ${durText}`);
           }
         });
       });
-      document.getElementById('clock-exact-form').addEventListener('submit', async (e) => {
+      const exactForm = document.getElementById('clock-exact-form');
+      exactForm.addEventListener('submit', async (e) => {
         e.preventDefault();
+        const subBtn = exactForm.querySelector('button[type="submit"]');
+        if (subBtn && subBtn.disabled) return;
+        if (subBtn) subBtn.disabled = true;
         const nm = Math.max(0, Math.min(maxMin, Number(document.getElementById('adj-min').value)));
         const ns = Math.max(0, Math.min(59, Number(document.getElementById('adj-sec').value)));
         await global.FutsalState.setExactClock(nm, ns);
@@ -1427,8 +1598,54 @@
     const undoBtn = container.querySelector('#btn-undo');
     if (undoBtn) {
       undoBtn.addEventListener('click', async () => {
-        const label = await global.FutsalState.undoLastAction();
-        if (label) showToast(`Deshecho: ${label}`);
+        if (undoBtn.disabled) return;
+        undoBtn.disabled = true;
+        global.FutsalUIKit.vibrateTap(16);
+        try {
+          const label = await global.FutsalState.undoLastAction();
+          if (label) showToast(`Deshecho: ${label}`);
+        } finally {
+          undoBtn.disabled = global.FutsalState.getUndoCount(match.id) === 0;
+        }
+      });
+    }
+
+    // Modo cambios múltiples (rotación rápida)
+    const multiSubBtn = container.querySelector('#btn-multi-sub');
+    const multiDoneBtn = container.querySelector('#btn-multi-sub-done');
+    if (multiSubBtn) {
+      multiSubBtn.addEventListener('click', () => {
+        global.FutsalUIKit.vibrateTap(14);
+        global.FutsalState.toggleMultiSubMode();
+      });
+    }
+    if (multiDoneBtn) {
+      multiDoneBtn.addEventListener('click', () => {
+        global.FutsalUIKit.vibrateTap(14);
+        global.FutsalState.toggleMultiSubMode(false);
+      });
+    }
+
+    // Cambiar portero entre jugadores en pista (excluye al portero actual)
+    const switchGkBtn = container.querySelector('#btn-switch-gk');
+    if (switchGkBtn) {
+      switchGkBtn.addEventListener('click', () => {
+        global.FutsalUIKit.vibrateTap(14);
+        const currentGkId = match.liveState.onCourtIds[0] || null;
+        openInZonePlayerPicker(container, match, {
+          title: 'POR — ¿Quién actúa como portero en pista?',
+          cancelLabel: 'Cancelar',
+          excludeIds: currentGkId ? [currentGkId] : [],
+          onPick: async (player) => {
+            if (match.liveState.onCourtIds[0] === player.id) {
+              showToast(`${player.number} ${player.name} ya es el portero`);
+              return true;
+            }
+            await global.FutsalState.setCourtGoalkeeper(player.id);
+            showToast(`🧤 Portero en pista: ${player.number} ${player.name}`);
+            return true;
+          }
+        });
       });
     }
 
@@ -1441,9 +1658,27 @@
           showToast('Selecciona primero un jugador del banquillo');
           return;
         }
-        global.FutsalUIKit.vibrateTap(20);
-        const ok = await global.FutsalState.enterCourtFromBench(state.subEnteringId);
-        if (ok) showToast('Jugador incorporado a pista');
+        const enteringId = state.subEnteringId;
+        const activePens = global.FutsalState.getLivePenalties(match, Date.now());
+        const stillBlockingCount = activePens.filter((p) => p.liveRemainingMs > 0).length;
+        const blockingPen = activePens.find((p) => p.liveRemainingMs > 0);
+        const finishEnter = async () => {
+          global.FutsalUIKit.vibrateTap(20);
+          const ok = await global.FutsalState.enterCourtFromBench(enteringId);
+          if (ok) showToast('Jugador incorporado a pista');
+        };
+        if (blockingPen && match.liveState.onCourtIds.length + stillBlockingCount >= 5) {
+          global.FutsalUIKit.openConfirmModal({
+            title: 'Sanción de 2:00 en curso',
+            message: `Todavía quedan ${global.FutsalTimer.formatClock(blockingPen.liveRemainingMs)} de inferioridad. ¿Quieres incorporar igualmente al jugador?`,
+            confirmText: 'Sí, incorporar',
+            confirmClass: 'btn-primary',
+            lockBackdrop: true,
+            onConfirm: finishEnter
+          });
+          return;
+        }
+        await finishEnter();
       });
     }
 
@@ -1457,8 +1692,13 @@
 
         if (state.subEnteringId) {
           global.FutsalUIKit.vibrateTap(22);
-          const ok = await global.FutsalState.performSubstitution(state.subEnteringId, courtPlayerId);
-          if (ok) showToast('Cambio registrado');
+          const enteringId = state.subEnteringId;
+          const prevFirst = match.liveState.onCourtIds[0];
+          const ok = await global.FutsalState.performSubstitution(enteringId, courtPlayerId);
+          if (ok) {
+            const wasAutoPromoted = prevFirst !== courtPlayerId && match.liveState.onCourtIds[0] === enteringId;
+            if (!wasAutoPromoted) showToast('Cambio registrado');
+          }
         } else {
           global.FutsalUIKit.vibrateTap(12);
           global.FutsalState.togglePinnedPlayer(courtPlayerId);
@@ -1477,10 +1717,14 @@
         }
         const { state } = global.FutsalState;
         const pinnedInCourt = getValidPinnedPlayer(match);
-        if (pinnedInCourt) {
+        if (pinnedInCourt && !state.multiSubMode) {
           global.FutsalUIKit.vibrateTap(22);
+          const prevFirst = match.liveState.onCourtIds[0];
           const ok = await global.FutsalState.performSubstitution(benchId, pinnedInCourt.id);
-          if (ok) showToast('Cambio registrado');
+          if (ok) {
+            const wasAutoPromoted = prevFirst !== pinnedInCourt.id && match.liveState.onCourtIds[0] === benchId;
+            if (!wasAutoPromoted) showToast('Cambio registrado');
+          }
           return;
         }
         global.FutsalUIKit.vibrateTap(12);
@@ -1503,20 +1747,28 @@
 
     async function executePlayerAction(action, player) {
       const { recordQuickCounter, recordEvent } = global.FutsalState;
+      const clearPinnedIfMatch = () => {
+        if (global.FutsalState.state.pinnedPlayerId) {
+          global.FutsalState.setPinnedPlayer(null);
+        }
+      };
       global.FutsalUIKit.vibrateTap(18);
 
       if (action === 'pass_ok') {
         await recordQuickCounter('passesOk', player.id, `Pase acertado (${player.number})`);
+        clearPinnedIfMatch();
         showToast(`Pase +1 (${player.number} ${player.name})`);
         return true;
       }
       if (action === 'pass_fail') {
         await recordQuickCounter('passesFail', player.id, `Pase fallado (${player.number})`);
+        clearPinnedIfMatch();
         showToast(`Pase fallado (${player.number})`);
         return true;
       }
       if (action === 'turnover') {
         await recordQuickCounter('turnovers', player.id, `Pérdida (${player.number})`);
+        clearPinnedIfMatch();
         showToast(`Pérdida (${player.number})`);
         return true;
       }
@@ -1534,6 +1786,7 @@
         playerId: player.id,
         label: `${ACTION_TITLES[action]} (${player.number})`
       });
+      clearPinnedIfMatch();
       showToast(`${ACTION_TITLES[action]} · ${player.number} ${player.name}`);
       return true;
     }
@@ -1571,7 +1824,7 @@
         }
 
         if (global.FutsalState.state.multiSubMode) {
-          global.FutsalState.state.multiSubMode = false;
+          global.FutsalState.toggleMultiSubMode(false);
         }
 
         const pinned = getValidPinnedPlayer(match);
@@ -1587,7 +1840,7 @@
           return;
         }
 
-        if (pinned) {
+        if (pinned && action !== 'card') {
           await executePlayerAction(action, pinned);
           return;
         }
@@ -1595,6 +1848,7 @@
         openInZonePlayerPicker(container, match, {
           title: ACTION_TITLES[action] || 'Elige jugador',
           cancelLabel: 'Cancelar',
+          includeBench: action === 'card',
           onPick: async (player) => executePlayerAction(action, player)
         });
       });
@@ -1624,9 +1878,29 @@
                 ? 'Falta A FAVOR (+1 rival) · ¿Quién la recibió?'
                 : 'Falta EN CONTRA (+1 nos.) · ¿Quién la cometió?',
             cancelLabel: 'Omitir',
-            onPick: async (player) => {
+            extraToggle:
+              type === 'foul_against'
+                ? { id: 'foul-add-yellow', label: '🟨 + Amarilla' }
+                : null,
+            onPick: async (player, extraState) => {
               await global.FutsalState.assignPlayerToEvent(ev.id, player.id);
-              showToast(`Falta asignada a ${player.number} ${player.name}`);
+              if (type === 'foul_against' && extraState && extraState.toggled) {
+                const cInfo = global.FutsalState.getPlayerCardCount(match.id, player.id);
+                const isSecondYellow = cInfo.yellow >= 1;
+                await global.FutsalState.recordEvent({
+                  type: 'card_yellow',
+                  playerId: player.id,
+                  note: isSecondYellow ? '2.ª amarilla (Expulsión)' : '',
+                  label: 'Tarjeta amarilla'
+                });
+                showToast(
+                  isSecondYellow
+                    ? `Falta + 🟥 2.ª Amarilla (Expulsión): ${player.number} ${player.name}`
+                    : `Falta + 🟨 Amarilla: ${player.number} ${player.name}`
+                );
+              } else {
+                showToast(`Falta asignada a ${player.number} ${player.name}`);
+              }
               return true;
             }
           });
@@ -1680,7 +1954,7 @@
   }
 
   // Selector continuo en Modo Cadena para encadenar pases y cerrar la jugada en 1 toque
-  function openBurstPassPicker(container, match, initialPlayerId) {
+  function openBurstPassPicker(container, match, initialOrResume) {
     const overlay = container.querySelector('#actions-picker-overlay');
     if (!overlay) return;
     const { getPlayerById, getPlayerCardCount, recordQuickCounter, recordEvent, undoLastAction } =
@@ -1691,11 +1965,12 @@
       .map((id, idx) => ({ player: getPlayerById(id), isGk: idx === 0 }))
       .filter((item) => Boolean(item.player) && !getPlayerCardCount(match.id, item.player.id).expelled);
 
-    const sessionHistory = [];
-    const countsByPlayer = {};
-    if (initialPlayerId && courtPlayers.some((item) => item.player.id === initialPlayerId)) {
-      sessionHistory.push(initialPlayerId);
-      countsByPlayer[initialPlayerId] = 1;
+    const isResume = initialOrResume && typeof initialOrResume === 'object';
+    const sessionHistory = isResume && Array.isArray(initialOrResume.history) ? initialOrResume.history.slice() : [];
+    const countsByPlayer = isResume && initialOrResume.counts ? Object.assign({}, initialOrResume.counts) : {};
+    if (!isResume && initialOrResume && courtPlayers.some((item) => item.player.id === initialOrResume)) {
+      sessionHistory.push(initialOrResume);
+      countsByPlayer[initialOrResume] = 1;
     }
 
     const totalInit = sessionHistory.length;
@@ -1727,6 +2002,8 @@
             .join('')}
         </div>
 
+        <div class="burst-quick-last-bar ${lastInitId ? '' : 'hidden'}" id="burst-quick-last-bar"></div>
+
         <div class="burst-finish-wrap">
           <div class="burst-finish-label">Fin de jugada (cierra cadena):</div>
           <div class="burst-finish-bar">
@@ -1735,10 +2012,62 @@
             <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
             <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
             <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="foul_for">${getActionIconSvg('foul_for')}<span>Falta a favor</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="corner_for">${getActionIconSvg('corner_for')}<span>Córner a favor</span></button>
           </div>
         </div>
       </div>
     `;
+
+    function renderQuickLastBar() {
+      const quickBar = overlay.querySelector('#burst-quick-last-bar');
+      if (!quickBar) return;
+      const lastId = sessionHistory.length > 0 ? sessionHistory[sessionHistory.length - 1] : null;
+      const lastPlayer = lastId ? getPlayerById(lastId) : null;
+      if (!lastPlayer) {
+        quickBar.classList.add('hidden');
+        quickBar.innerHTML = '';
+        return;
+      }
+      quickBar.classList.remove('hidden');
+      quickBar.innerHTML = `
+        <span class="burst-quick-label">Último (#${lastPlayer.number}):</span>
+        <button type="button" class="burst-quick-btn is-neg" data-burst-quick="pass_fail">Falló</button>
+        <button type="button" class="burst-quick-btn is-neg" data-burst-quick="turnover">Perdió</button>
+        <button type="button" class="burst-quick-btn is-pos" data-burst-quick="shot_on">Tiro Pta</button>
+        <button type="button" class="burst-quick-btn is-goal" data-burst-quick="goal">⚽ GOL</button>
+      `;
+      quickBar.querySelectorAll('[data-burst-quick]').forEach((qBtn) => {
+        qBtn.addEventListener('click', async () => {
+          if (qBtn.disabled) return;
+          qBtn.disabled = true;
+          const act = qBtn.dataset.burstQuick;
+          const prevPasserId = sessionHistory.length > 1 ? sessionHistory[sessionHistory.length - 2] : null;
+          global.FutsalUIKit.vibrateTap(18);
+          if (act === 'pass_fail') {
+            await recordQuickCounter('passesFail', lastPlayer.id, `Pase fallado (${lastPlayer.number})`);
+            closeInZonePicker(container);
+            showToast(`Pase fallado (${lastPlayer.number})`);
+          } else if (act === 'turnover') {
+            await recordQuickCounter('turnovers', lastPlayer.id, `Pérdida (${lastPlayer.number})`);
+            closeInZonePicker(container);
+            showToast(`Pérdida (${lastPlayer.number})`);
+          } else if (act === 'shot_on') {
+            await recordEvent({
+              type: 'shot_on',
+              playerId: lastPlayer.id,
+              label: `TIRO A PUERTA (${lastPlayer.number})`
+            });
+            closeInZonePicker(container);
+            showToast(`TIRO A PUERTA · ${lastPlayer.number} ${lastPlayer.name}`);
+          } else if (act === 'goal') {
+            openInZoneAssistPicker(container, match, lastPlayer, prevPasserId, () =>
+              openBurstPassPicker(container, match, { history: sessionHistory.slice(), counts: Object.assign({}, countsByPlayer) })
+            );
+          }
+        });
+      });
+    }
 
     function updateBurstSheetDom() {
       const total = sessionHistory.length;
@@ -1764,7 +2093,10 @@
           badge.remove();
         }
       });
+      renderQuickLastBar();
     }
+
+    renderQuickLastBar();
 
     overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
       closeInZonePicker(container);
@@ -1789,7 +2121,7 @@
       btn.addEventListener('click', () => {
         const pl = getPlayerById(btn.dataset.burstPick);
         if (!pl) return;
-        if (navigator.vibrate) navigator.vibrate(15);
+        global.FutsalUIKit.vibrateTap(15);
         sessionHistory.push(pl.id);
         countsByPlayer[pl.id] = (countsByPlayer[pl.id] || 0) + 1;
         updateBurstSheetDom();
@@ -1798,8 +2130,38 @@
     });
 
     overlay.querySelectorAll('[data-burst-end]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const endAction = btn.dataset.burstEnd;
+        const resumeState = { history: sessionHistory.slice(), counts: Object.assign({}, countsByPlayer) };
+        if (endAction === 'corner_for') {
+          global.FutsalUIKit.vibrateTap(18);
+          await recordEvent({
+            type: 'corner_for',
+            playerId: null,
+            label: 'Córner a favor'
+          });
+          closeInZonePicker(container);
+          showToast('Córner a favor');
+          return;
+        }
+        if (endAction === 'foul_for') {
+          global.FutsalUIKit.vibrateTap(18);
+          const ev = await recordEvent({
+            type: 'foul_for',
+            playerId: null,
+            label: 'Falta a favor'
+          });
+          openInZonePlayerPicker(container, match, {
+            title: 'Falta A FAVOR (+1 rival) · ¿Quién la recibió?',
+            cancelLabel: 'Omitir',
+            onPick: async (player) => {
+              await global.FutsalState.assignPlayerToEvent(ev.id, player.id);
+              showToast(`Falta asignada a ${player.number} ${player.name}`);
+              return true;
+            }
+          });
+          return;
+        }
         const endTitles = {
           pass_fail: 'PASE FALLADO — ¿Quién falló?',
           turnover: 'PÉRDIDA — ¿Quién la perdió?',
@@ -1811,9 +2173,10 @@
 
         openInZonePlayerPicker(container, match, {
           title: endTitles[endAction] || 'Elige jugador',
-          cancelLabel: 'Cancelar',
+          cancelLabel: 'Volver a cadena',
+          onCancel: () => openBurstPassPicker(container, match, resumeState),
           onPick: async (player) => {
-            if (navigator.vibrate) navigator.vibrate(18);
+            global.FutsalUIKit.vibrateTap(18);
             if (endAction === 'pass_fail') {
               await recordQuickCounter('passesFail', player.id, `Pase fallado (${player.number})`);
               showToast(`Pase fallado (${player.number})`);
@@ -1825,7 +2188,9 @@
               return true;
             }
             if (endAction === 'goal') {
-              openInZoneAssistPicker(container, match, player, lastPasserId);
+              openInZoneAssistPicker(container, match, player, lastPasserId, () =>
+                openBurstPassPicker(container, match, resumeState)
+              );
               return false;
             }
             const labels = {
@@ -1847,22 +2212,49 @@
     overlay.classList.add('open');
   }
 
-  // Ventana rápida centrada con los 5 jugadores en pista
+  // Ventana rápida centrada con los 5 jugadores en pista (y banquillo si includeBench)
   function openInZonePlayerPicker(container, match, options) {
     const overlay = container.querySelector('#actions-picker-overlay');
     if (!overlay) return;
     const { getPlayerById, getPlayerCardCount } = global.FutsalState;
     const { escapeHtml } = global.FutsalUIKit;
 
+    const excludeSet = new Set(Array.isArray(options.excludeIds) ? options.excludeIds : []);
     const courtPlayers = match.liveState.onCourtIds
-      .map((id, idx) => ({ player: getPlayerById(id), isGk: idx === 0 }))
-      .filter((item) => Boolean(item.player) && !getPlayerCardCount(match.id, item.player.id).expelled);
+      .map((id, idx) => ({ player: getPlayerById(id), isGk: idx === 0, isBench: false }))
+      .filter(
+        (item) =>
+          Boolean(item.player) &&
+          !excludeSet.has(item.player.id) &&
+          !getPlayerCardCount(match.id, item.player.id).expelled
+      );
+
+    const benchPlayers = options.includeBench
+      ? (match.liveState.benchIds || [])
+          .map((id) => ({ player: getPlayerById(id), isGk: false, isBench: true }))
+          .filter(
+            (item) =>
+              Boolean(item.player) &&
+              !excludeSet.has(item.player.id) &&
+              !getPlayerCardCount(match.id, item.player.id).expelled
+          )
+      : [];
+
+    const extraToggleCfg = options.extraToggle || null;
+    let extraToggled = false;
 
     overlay.innerHTML = `
       <div class="picker-sheet">
         <div class="picker-header">
           <h4 class="picker-title">${escapeHtml(options.title)}</h4>
-          <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">${escapeHtml(options.cancelLabel || 'Cancelar')}</button>
+          <div style="display:flex; align-items:center; gap:6px;">
+            ${
+              extraToggleCfg
+                ? `<button type="button" class="btn btn-picker-action picker-extra-toggle" id="picker-extra-toggle-btn">${escapeHtml(extraToggleCfg.label)}</button>`
+                : ''
+            }
+            <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">${escapeHtml(options.cancelLabel || 'Cancelar')}</button>
+          </div>
         </div>
         <div class="picker-players-grid court-2x2">
           ${courtPlayers
@@ -1874,23 +2266,61 @@
             )
             .join('')}
         </div>
+        ${
+          benchPlayers.length > 0
+            ? `<div class="picker-bench-sep">Banquillo</div>
+               <div class="picker-players-grid court-2x2">
+                 ${benchPlayers
+                   .map(({ player }) =>
+                     renderPickerPlayerCardHtml(match, player, {
+                       isGk: false,
+                       attrName: 'data-pick-id'
+                     })
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
       </div>
     `;
     overlay.classList.add('open');
 
-    overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
-      closeInZonePicker(container);
-    });
+    const extraBtn = overlay.querySelector('#picker-extra-toggle-btn');
+    if (extraBtn) {
+      extraBtn.addEventListener('click', () => {
+        global.FutsalUIKit.vibrateTap(12);
+        extraToggled = !extraToggled;
+        extraBtn.classList.toggle('active', extraToggled);
+      });
+    }
+
+    const cancelHandler = () => {
+      if (typeof options.onCancel === 'function') {
+        options.onCancel();
+      } else {
+        closeInZonePicker(container);
+      }
+    };
+
+    overlay.querySelector('#picker-cancel-btn').addEventListener('click', cancelHandler);
 
     overlay.onclick = (e) => {
       if (e.target === overlay) closeInZonePicker(container);
     };
 
-    overlay.querySelectorAll('[data-pick-id]').forEach((btn) => {
+    let picked = false;
+    const allPickBtns = overlay.querySelectorAll('[data-pick-id]');
+    allPickBtns.forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (picked || btn.disabled) return;
         const pl = getPlayerById(btn.dataset.pickId);
         if (!pl) return;
-        const shouldClose = await options.onPick(pl);
+        picked = true;
+        allPickBtns.forEach((b) => {
+          b.disabled = true;
+        });
+        global.FutsalUIKit.vibrateTap(14);
+        const shouldClose = await options.onPick(pl, { toggled: extraToggled });
         if (shouldClose !== false) {
           closeInZonePicker(container);
         }
@@ -1899,7 +2329,7 @@
   }
 
   // Paso 2 en la misma ventana para Asistencia tras elegir goleador
-  function openInZoneAssistPicker(container, match, scorer, suggestedAssistId) {
+  function openInZoneAssistPicker(container, match, scorer, suggestedAssistId, onCancelCallback) {
     const overlay = container.querySelector('#actions-picker-overlay');
     if (!overlay) return;
     const { getPlayerById, getPlayerCardCount, recordEvent } = global.FutsalState;
@@ -1915,7 +2345,7 @@
       <div class="picker-sheet">
         <div class="picker-header">
           <h4 class="picker-title">⚽ GOL de ${scorer.number} ${escapeHtml(scorer.name)} — ¿Asistencia?</h4>
-          <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">Cancelar</button>
+          <button type="button" class="btn btn-picker-action" id="picker-cancel-btn">${onCancelCallback ? 'Volver' : 'Cancelar'}</button>
         </div>
         <div class="picker-players-grid court-2x2">
           ${teammates
@@ -1937,15 +2367,24 @@
     overlay.classList.add('open');
 
     overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
-      closeInZonePicker(container);
+      if (typeof onCancelCallback === 'function') onCancelCallback();
+      else closeInZonePicker(container);
     });
 
     overlay.onclick = (e) => {
       if (e.target === overlay) closeInZonePicker(container);
     };
 
-    overlay.querySelectorAll('[data-assist-id]').forEach((btn) => {
+    let picked = false;
+    const allBtns = overlay.querySelectorAll('[data-assist-id]');
+    allBtns.forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (picked || btn.disabled) return;
+        picked = true;
+        allBtns.forEach((b) => {
+          b.disabled = true;
+        });
+        global.FutsalUIKit.vibrateTap(18);
         const assistId = btn.dataset.assistId || null;
         await recordEvent({
           type: 'goal',
@@ -1953,6 +2392,9 @@
           assistPlayerId: assistId,
           label: `Gol (${scorer.number})`
         });
+        if (global.FutsalState.state.pinnedPlayerId) {
+          global.FutsalState.setPinnedPlayer(null);
+        }
         closeInZonePicker(container);
         const assister = assistId ? getPlayerById(assistId) : null;
         showToast(
@@ -2002,8 +2444,16 @@
       if (e.target === overlay) closeInZonePicker(container);
     };
 
-    overlay.querySelectorAll('[data-card]').forEach((btn) => {
+    let picked = false;
+    const allCardBtns = overlay.querySelectorAll('[data-card]');
+    allCardBtns.forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (picked || btn.disabled) return;
+        picked = true;
+        allCardBtns.forEach((b) => {
+          b.disabled = true;
+        });
+        global.FutsalUIKit.vibrateTap(20);
         const cardType = btn.dataset.card;
         const isSecondYellow = cardType === 'card_yellow' && cInfo.yellow >= 1;
         await global.FutsalState.recordEvent({
@@ -2012,6 +2462,9 @@
           note: isSecondYellow ? '2.ª amarilla (Expulsión)' : '',
           label: cardType === 'card_yellow' ? 'Tarjeta amarilla' : 'Tarjeta roja'
         });
+        if (global.FutsalState.state.pinnedPlayerId === player.id) {
+          global.FutsalState.setPinnedPlayer(null);
+        }
         closeInZonePicker(container);
         if (isSecondYellow || cardType === 'card_red') {
           showToast(`🟥 EXPULSIÓN: ${player.number} ${player.name}`);

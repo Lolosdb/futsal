@@ -16,7 +16,7 @@
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
 
   function exportJSON(data, filename) {
@@ -25,7 +25,9 @@
   }
 
   function escapeCsvCell(value) {
-    const str = value === null || value === undefined ? '' : String(value);
+    const raw = value === null || value === undefined ? '' : String(value);
+    const isSignedNumber = /^[+-]?\d+([.,]\d+)?$/.test(raw.trim());
+    const str = !isSignedNumber && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     if (/[;"\n\r,]/.test(str)) {
       return '"' + str.replace(/"/g, '""') + '"';
     }

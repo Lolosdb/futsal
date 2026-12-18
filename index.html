@@ -9,8 +9,8 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png?v=4" />
   <link rel="stylesheet" href="./css/tokens.css?v=4" />
-  <link rel="stylesheet" href="./css/layout.css?v=46" />
-  <link rel="stylesheet" href="./css/components.css?v=112" />
+  <link rel="stylesheet" href="./css/layout.css?v=48" />
+  <link rel="stylesheet" href="./css/components.css?v=114" />
 </head>
 <body>
   <div class="orientation-hint">
@@ -34,6 +34,8 @@
       </nav>
 
       <div class="nav-actions">
+        <button type="button" class="btn btn-sm btn-ghost nav-live-shortcut" id="btn-live-summary" title="Ver estadísticas de este partido">Resumen</button>
+        <button type="button" class="btn btn-sm btn-ghost nav-live-shortcut" id="btn-live-timeline" title="Ver y corregir cronología de este partido">Cronología</button>
         <button type="button" class="nav-passes-toggle" id="btn-live-passes-toggle" title="Activar o desactivar botones de pases en este partido" aria-pressed="false">Pases: OFF</button>
         <button type="button" class="offline-pill pending" id="offline-status-pill" title="Comprobando modo offline" aria-label="Comprobando modo offline">…</button>
         <button class="btn btn-sm btn-ghost" id="btn-quick-backup" title="Exportar/Importar copia JSON">Backup</button>
@@ -72,17 +74,17 @@
   <div id="toast-msg" class="toast-msg" role="status" aria-live="polite"></div>
 
   <!-- Scripts modulares en orden de dependencia (compatibles con file:// y http/PWA) -->
-  <script defer src="./js/db.js?v=2"></script>
-  <script defer src="./js/export.js?v=2"></script>
-  <script defer src="./js/timer.js"></script>
-  <script defer src="./js/state.js?v=46"></script>
-  <script defer src="./js/report.js?v=29"></script>
-  <script defer src="./js/ui-kit.js?v=10"></script>
-  <script defer src="./js/ui-squad.js?v=34"></script>
-  <script defer src="./js/ui-matches.js?v=38"></script>
-  <script defer src="./js/ui-live.js?v=71"></script>
-  <script defer src="./js/ui-timeline.js?v=12"></script>
-  <script defer src="./js/ui-stats.js?v=24"></script>
-  <script defer src="./js/app.js?v=18"></script>
+  <script defer src="./js/db.js?v=4"></script>
+  <script defer src="./js/export.js?v=4"></script>
+  <script defer src="./js/timer.js?v=2"></script>
+  <script defer src="./js/state.js?v=50"></script>
+  <script defer src="./js/report.js?v=31"></script>
+  <script defer src="./js/ui-kit.js?v=11"></script>
+  <script defer src="./js/ui-squad.js?v=36"></script>
+  <script defer src="./js/ui-matches.js?v=41"></script>
+  <script defer src="./js/ui-live.js?v=74"></script>
+  <script defer src="./js/ui-timeline.js?v=14"></script>
+  <script defer src="./js/ui-stats.js?v=26"></script>
+  <script defer src="./js/app.js?v=20"></script>
 </body>
 </html>

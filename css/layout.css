@@ -110,6 +110,7 @@ body {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  touch-action: manipulation;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -156,9 +157,27 @@ body {
   font-weight: 800;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   align-items: center;
   justify-content: center;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+.nav-live-shortcut {
+  display: none;
+  border-color: rgba(147, 197, 253, 0.32);
+  background: rgba(59, 130, 246, 0.16);
+  color: #DBEAFE;
+  touch-action: manipulation;
+}
+
+.nav-live-shortcut:hover {
+  background: rgba(59, 130, 246, 0.3);
+  color: #FFFFFF;
+}
+
+.app-shell.live-immersive.nav-open .nav-live-shortcut.is-visible {
+  display: inline-flex;
 }
 
 .nav-passes-toggle:hover {
@@ -198,6 +217,7 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background 0.14s ease, transform 0.08s ease;
 }
 
@@ -325,7 +345,8 @@ body {
 #view-live.active {
   padding: 7px 10px 9px;
   gap: 8px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: radial-gradient(circle at 22% 0%, #192A4B 0%, var(--bg-live-canvas-start) 52%, var(--bg-live-canvas-end) 100%);
 }
 
@@ -478,9 +499,10 @@ body {
   }
 
   #view-live.active {
-    padding: 4px 6px;
+    padding: 4px 6px 8px;
     gap: 5px;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .live-header {
@@ -509,14 +531,14 @@ body {
   }
 }
 
-@media (max-height: 335px) and (orientation: landscape) {
+@media (max-height: 620px) and (orientation: landscape) {
   #view-live.active {
     overflow-y: auto;
   }
 
   .live-grid {
-    flex: 0 0 auto;
-    min-height: 290px;
+    flex: 1 0 auto;
+    min-height: 315px;
   }
 }
 
@@ -570,9 +592,9 @@ body {
   }
 
   .nav-tab {
-    padding: 5px 7px;
+    padding: 6px 8px;
     font-size: 0.72rem;
-    min-height: 34px;
+    min-height: 38px;
   }
 }
 

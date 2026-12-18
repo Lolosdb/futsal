@@ -137,6 +137,8 @@
       losses: 0,
       goalsFor: 0,
       goalsAgainst: 0,
+      liveGoalsFor: 0,
+      liveGoalsAgainst: 0,
       goalsForH1: 0,
       goalsForH2: 0,
       goalsAgainstH1: 0,
@@ -192,18 +194,22 @@
         }
       });
 
-      const isPlayed = match.status !== 'pre' || events.length > 0 || hasRecordedTime;
+      const gfVal = Number(live.teamScore) || 0;
+      const gaVal = Number(live.opponentScore) || 0;
+      const isPlayed = match.status !== 'pre' || gfVal > 0 || gaVal > 0 || events.length > 0 || hasRecordedTime;
       if (isPlayed) {
         team.matches += 1;
-        const gf = live.teamScore || 0;
-        const ga = live.opponentScore || 0;
+        const gf = gfVal;
+        const ga = gaVal;
         if (gf > ga) team.wins += 1;
         else if (gf < ga) team.losses += 1;
         else team.draws += 1;
       }
 
-      team.goalsFor += live.teamScore || 0;
-      team.goalsAgainst += live.opponentScore || 0;
+      team.goalsFor += gfVal;
+      team.goalsAgainst += gaVal;
+      team.liveGoalsFor += gfVal;
+      team.liveGoalsAgainst += gaVal;
 
       const participated = new Set(
         isPlayed && match.squad && match.squad.starters ? match.squad.starters : []
@@ -218,6 +224,23 @@
           participated.add(ev.playerInId);
           const row = ensureRow(ev.playerInId);
           if (row) row.subsIn += 1;
+        }
+        if (
+          isPlayed &&
+          ev.playerId &&
+          (ev.type === 'goal' ||
+            ev.type === 'shot_on' ||
+            ev.type === 'shot_off' ||
+            ev.type === 'dribble_ok' ||
+            ev.type === 'recovery' ||
+            ev.type === 'save' ||
+            ev.type === 'foul_for' ||
+            ev.type === 'foul_against')
+        ) {
+          participated.add(ev.playerId);
+        }
+        if (isPlayed && ev.type === 'goal' && ev.assistPlayerId) {
+          participated.add(ev.assistPlayerId);
         }
       });
       participated.forEach((pId) => {
@@ -368,16 +391,21 @@
 
       Object.entries(baseline.players || {}).forEach(([pId, bp]) => {
         if (!bp) return;
-        const row = playerRows[pId];
-        if (!row) return;
         const starts = Number(bp.starts) || 0;
         const subs = Number(bp.subs) || 0;
+        const goals = Number(bp.goals) || 0;
+        const assists = Number(bp.assists) || 0;
+        const yellow = Number(bp.yellow) || 0;
+        const red = Number(bp.red) || 0;
+        const hasAny = starts + subs + goals + assists + yellow + red > 0;
+        const row = playerRows[pId] || (hasAny ? ensureRow(pId) : null);
+        if (!row) return;
         row.matchesPlayed += starts + subs;
         row.subsIn += subs;
-        row.goals += Number(bp.goals) || 0;
-        row.assists += Number(bp.assists) || 0;
-        row.yellow += Number(bp.yellow) || 0;
-        row.red += Number(bp.red) || 0;
+        row.goals += goals;
+        row.assists += assists;
+        row.yellow += yellow;
+        row.red += red;
       });
     }
 
@@ -469,12 +497,14 @@
   function computeFallbackEfficiency(team) {
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
-    const saveTot = team.saves + team.goalsAgainst;
+    const efGf = typeof team.liveGoalsFor === 'number' ? team.liveGoalsFor : team.goalsFor;
+    const efGa = typeof team.liveGoalsAgainst === 'number' ? team.liveGoalsAgainst : team.goalsAgainst;
+    const saveTot = team.saves + efGa;
     return {
       passPct: passTot > 0 ? `${pctNum(team.passesOk, passTot)}%` : '—',
       shotsOnPct: shotTot > 0 ? `${pctNum(team.shotsOn, shotTot)}%` : '—',
-      conversion: shotTot > 0 ? `${pctNum(team.goalsFor, shotTot)}%` : '—',
-      shotsPerGoal: team.goalsFor > 0 ? (shotTot / team.goalsFor).toFixed(1) : '—',
+      conversion: shotTot > 0 ? `${pctNum(efGf, shotTot)}%` : '—',
+      shotsPerGoal: shotTot > 0 && efGf > 0 ? (shotTot / efGf).toFixed(1) : '—',
       savePct: saveTot > 0 ? `${pctNum(team.saves, saveTot)}%` : '—',
       recVsTurn: `${team.recoveries} / ${team.turnovers}`
     };
@@ -645,11 +675,15 @@
     ];
 
     return `
-      <div class="card stats-section-card">
+      <div class="card stats-section-card" id="stats-sec-efficiency">
         <div class="stats-section-head">
           <div>
             <h3 class="stats-section-title">${isSeason ? 'Eficiencia Global' : 'Eficiencia del Partido'}</h3>
-            <div class="card-subtitle">Ratios de precisión, puntería, eficacia ofensiva y solvencia defensiva</div>
+            <div class="card-subtitle">Ratios de precisión, puntería, eficacia ofensiva y solvencia defensiva${
+              isSeason && global.FutsalState && typeof global.FutsalState.hasSeasonBaseline === 'function' && global.FutsalState.hasSeasonBaseline()
+                ? ' · Calculado sobre partidos registrados en la app'
+                : ''
+            }</div>
           </div>
         </div>
         <div class="stats-eff-grid">
@@ -697,9 +731,10 @@
     }
 
     const orient = (usVal, oppVal) => (!isSeason && isAway ? { l: oppVal, r: usVal } : { l: usVal, r: oppVal });
+    const efGaComp = typeof team.liveGoalsAgainst === 'number' ? team.liveGoalsAgainst : team.goalsAgainst;
     const compRows = [
       { label: 'Goles', ...orient(team.goalsFor, team.goalsAgainst), fmt: (v) => String(v) },
-      { label: 'Tiros a puerta*', ...orient(team.shotsOn, team.saves + team.goalsAgainst), fmt: (v) => String(v) },
+      { label: 'Tiros a puerta*', ...orient(team.shotsOn, team.saves + efGaComp), fmt: (v) => String(v) },
       { label: 'Córners', ...orient(team.cornersFor, team.cornersAgainst), fmt: (v) => String(v) },
       {
         label: 'Faltas cometidas',
@@ -758,7 +793,7 @@
             .join('')}
         </div>
         <div class="stats-section-note">
-          * Tiros a puerta ${isSeason ? 'de los rivales = paradas de nuestros porteros + goles encajados.' : 'del rival = paradas de nuestro portero + goles encajados.'}
+          * Tiros a puerta ${isSeason ? 'de los rivales = paradas de nuestros porteros + goles encajados en partidos registrados en la app.' : 'del rival = paradas de nuestro portero + goles encajados.'}
         </div>
       </div>
     `;
@@ -1170,7 +1205,7 @@
     }
 
     return `
-      <div class="card stats-section-card">
+      <div class="card stats-section-card" id="stats-sec-rotations">
         <div class="stats-section-head">
           <div>
             <h3 class="stats-section-title">Minutos y Rotaciones</h3>
@@ -1321,9 +1356,46 @@
     `;
   }
 
+  function extractJornadaOrder(title) {
+    const mNum = String(title || '').match(/\d+/);
+    if (!mNum) return Number.MAX_SAFE_INTEGER;
+    const n = parseInt(mNum[0], 10);
+    return Number.isFinite(n) && n < 1000 ? n : Number.MAX_SAFE_INTEGER;
+  }
+
+  function isPlayedMatch(m) {
+    if (!m) return false;
+    const evs = global.FutsalState.getMatchEvents(m.id);
+    const live = m.liveState || {};
+    const ids = new Set(
+      Object.keys(live.playerTimes || {})
+        .concat(live.onCourtIds || [])
+        .concat(live.benchIds || [])
+    );
+    let hasTime = false;
+    ids.forEach((id) => {
+      if (global.FutsalState.getPlayerLiveTime(m, id).totalMs > 0) hasTime = true;
+    });
+    const gf = Number(live.teamScore) || 0;
+    const ga = Number(live.opponentScore) || 0;
+    return m.status !== 'pre' || gf > 0 || ga > 0 || evs.length > 0 || hasTime;
+  }
+
+  function sortMatchesChronological(matches) {
+    return (matches || []).slice().sort((a, b) => {
+      const ja = extractJornadaOrder(a.title);
+      const jb = extractJornadaOrder(b.title);
+      if (ja !== jb) return ja - jb;
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return da.localeCompare(db);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+  }
+
   function renderMatchHistoryHtml(matches, team, record) {
     const { escapeHtml } = global.FutsalUIKit;
-    const list = matches || [];
+    const list = sortMatchesChronological(matches || []);
     const played = record ? record.played : team.matches;
     const wins = record ? record.wins : team.wins;
     const winPct = played > 0 ? pctNum(wins, played) : 0;
@@ -1333,7 +1405,7 @@
     const diffStr = goalDiff > 0 ? `+${goalDiff}` : String(goalDiff);
 
     return `
-      <div class="card stats-section-card">
+      <div class="card stats-section-card" id="stats-sec-history">
         <div class="stats-section-head">
           <div>
             <h3 class="stats-section-title">Historial de Partidos</h3>
@@ -1373,15 +1445,15 @@
                         const statusLabel = isFin ? 'Finalizado' : isPre ? 'Pendiente' : 'En curso';
                         const statusCls = isFin ? 'is-finished' : isPre ? 'is-pre' : 'is-live';
                         return `
-                          <tr class="stats-history-row ${rowTint}" data-open-history-match="${m.id}" tabindex="0" role="button" aria-label="Ver estadísticas de ${escapeHtml(m.title)} vs ${escapeHtml(m.opponentName || 'Rival')}">
-                            <td><strong>${escapeHtml(m.title)}</strong></td>
-                            <td class="stats-mono-cell">${escapeHtml(formatDisplayDate(m.date))}</td>
-                            <td>${isAway ? 'Visitante' : 'Local'}</td>
-                            <td>${escapeHtml(m.opponentName || 'Rival')}</td>
-                            <td><span class="stats-status-pill ${statusCls}">${statusLabel}</span></td>
-                            <td class="num-cell ${isPre ? 'is-zero-cell' : ''}">${isPre ? '—' : gf}</td>
-                            <td class="num-cell ${isPre ? 'is-zero-cell' : ''}">${isPre ? '—' : ga}</td>
-                            <td><span class="stats-res-pill ${resCls}">${resLabel}</span></td>
+                          <tr class="stats-history-row ${rowTint}" data-open-history-match="${escapeHtml(m.id)}" tabindex="0" role="button" aria-label="Ver estadísticas de ${escapeHtml(m.title)} vs ${escapeHtml(m.opponentName || 'Rival')}">
+                            <td data-label="Jornada"><strong>${escapeHtml(m.title)}</strong></td>
+                            <td data-label="Fecha" class="stats-mono-cell">${escapeHtml(formatDisplayDate(m.date))}</td>
+                            <td data-label="Condición">${isAway ? 'Visitante' : 'Local'}</td>
+                            <td data-label="Rival">${escapeHtml(m.opponentName || 'Rival')}</td>
+                            <td data-label="Estado"><span class="stats-status-pill ${statusCls}">${statusLabel}</span></td>
+                            <td data-label="GF" class="num-cell ${isPre ? 'is-zero-cell' : ''}">${isPre ? '—' : gf}</td>
+                            <td data-label="GC" class="num-cell ${isPre ? 'is-zero-cell' : ''}">${isPre ? '—' : ga}</td>
+                            <td data-label="Resultado"><span class="stats-res-pill ${resCls}">${resLabel}</span></td>
                           </tr>
                         `;
                       })
@@ -1451,7 +1523,7 @@
   function isRowActive(r) {
     if (!r || !r.player) return false;
     const p = r.player;
-    if (p.deleted || p.active === false) return false;
+    if (p.deleted) return false;
     return (
       r.matchesPlayed > 0 ||
       r.totalMs > 0 ||
@@ -1459,6 +1531,7 @@
       r.assists > 0 ||
       r.passesOk > 0 ||
       r.passesFail > 0 ||
+      r.turnovers > 0 ||
       r.shotsOn > 0 ||
       r.shotsOff > 0 ||
       r.dribbleOk > 0 ||
@@ -1467,7 +1540,8 @@
       r.foulsReceived > 0 ||
       r.yellow > 0 ||
       r.red > 0 ||
-      r.saves > 0
+      r.saves > 0 ||
+      r.goalsConceded > 0
     );
   }
 
@@ -1486,7 +1560,7 @@
     const { escapeHtml, renderJerseySVG } = global.FutsalUIKit;
 
     const sortArrow = (key) => {
-      if (sortKey !== key) return '';
+      if (sortKey !== key) return ' <span class="sort-indicator-idle" aria-hidden="true">⇅</span>';
       return sortDir === 'desc' ? ' ▼' : ' ▲';
     };
 
@@ -1510,22 +1584,23 @@
       if (!positiveLeaderKeys.has(c.key)) return;
       let mx = -Infinity;
       activeRows.forEach((r) => {
+        if (r.player && r.player.active === false) return;
         const val = Number(r[c.key] || 0);
         if (val > mx) mx = val;
       });
       if (mx > 0) maxByKey[c.key] = mx;
     });
 
-    const getHeatCls = (c, r) => {
+    const getHeatCls = (c, r, isTotal) => {
       if (c.key === 'passPct') {
         const att = r.passesOk + r.passesFail;
-        if (att <= 0) return '';
+        if (att <= 0 || (!isTotal && att < 5)) return '';
         const p = pctNum(r.passesOk, att);
         return p >= 85 ? 'is-heat-green' : p >= 70 ? 'is-heat-amber' : 'is-heat-red';
       }
       if (c.key === 'shotPct') {
         const att = r.shotsOn + r.shotsOff;
-        if (att <= 0) return '';
+        if (att <= 0 || (!isTotal && att < 2)) return '';
         const p = pctNum(r.shotsOn, att);
         return p >= 60 ? 'is-heat-green' : p >= 40 ? 'is-heat-amber' : 'is-heat-red';
       }
@@ -1536,9 +1611,10 @@
       const base = c.cls ? c.cls(r) : '';
       const isLeader =
         rowActive &&
+        (!r.player || r.player.active !== false) &&
         maxByKey[c.key] !== undefined &&
         Number(r[c.key] || 0) === maxByKey[c.key];
-      const heatCls = rowActive ? getHeatCls(c, r) : '';
+      const heatCls = rowActive ? getHeatCls(c, r, false) : '';
       if (c.key === 'cards') {
         return [base, r.yellow > 0 || r.red > 0 ? 'val-cards-active' : 'is-zero-cell']
           .filter(Boolean)
@@ -1583,8 +1659,8 @@
       shotsOff: team.shotsOff,
       dribbleOk: team.dribbleOk,
       recoveries: team.recoveries,
-      foulsCommitted: colSums.foulsCommitted,
-      foulsReceived: colSums.foulsReceived,
+      foulsCommitted: team.foulsAgainstH1 + team.foulsAgainstH2,
+      foulsReceived: team.foulsForH1 + team.foulsForH2,
       yellow: colSums.yellow,
       red: colSums.red,
       saves: team.saves,
@@ -1715,7 +1791,7 @@
                           ? 'val-neg'
                           : ''
                         : '';
-                    const heatCls = getHeatCls(c, totalRow);
+                    const heatCls = getHeatCls(c, totalRow, true);
                     return `<td class="num-cell ${pmCls} ${heatCls}"><strong>${text}</strong></td>`;
                   })
                   .join('')}
@@ -1733,8 +1809,8 @@
           <div class="stats-glossary-scales">
             <span class="stats-glossary-chip is-gold">Fondo dorado = líder del equipo en esa estadística positiva (entre jugadores activos)</span>
             <span class="stats-glossary-chip is-heat-legend">
-              <strong>% Pase:</strong> verde ≥ 85%, ámbar ≥ 70%, rojo &lt; 70% ·
-              <strong>% Tiro:</strong> verde ≥ 60%, ámbar ≥ 40%, rojo &lt; 40%
+              <strong>% Pase</strong> (mín. 5 intentos): verde ≥ 85%, ámbar ≥ 70%, rojo &lt; 70% ·
+              <strong>% Tiro</strong> (mín. 2 tiros): verde ≥ 60%, ámbar ≥ 40%, rojo &lt; 40%
             </span>
           </div>
         </div>
@@ -1844,6 +1920,14 @@
       global.FutsalState && typeof global.FutsalState.hasSeasonBaseline === 'function'
         ? global.FutsalState.hasSeasonBaseline()
         : false;
+    const baselineMatchCount = hasBaseline
+      ? (() => {
+          const bt = global.FutsalState.getSeasonBaseline().team || {};
+          return (Number(bt.wins) || 0) + (Number(bt.draws) || 0) + (Number(bt.losses) || 0);
+        })()
+      : 0;
+    const seasonMatchesCount = matches.filter(isPlayedMatch).length + baselineMatchCount;
+    const orderedMatchesList = sortMatchesChronological(matches);
     const dataset = buildStatsDataset(targetMatches, { includeBaseline: isSeason });
     const { team, rows } = dataset;
     const sortedRows = sortRows(rows);
@@ -1874,38 +1958,13 @@
     const gkTotal = team.saves + team.goalsAgainst;
     const gkPct = pctNum(team.saves, gkTotal);
     const goalDiff = team.goalsFor - team.goalsAgainst;
+    const totalYellow = (rows || []).reduce((sum, r) => sum + (r.yellow || 0), 0);
+    const totalRed = (rows || []).reduce((sum, r) => sum + (r.red || 0), 0);
 
     // Banner de balance (Temporada o Partido concreto)
     let balanceBannerHtml = '';
     if (isSeason) {
-      const extractJ = (t) => {
-        const mNum = String(t || '').match(/\d+/);
-        return mNum ? parseInt(mNum[0], 10) : Number.MAX_SAFE_INTEGER;
-      };
-      const playedMatchesOrdered = matches
-        .filter((m) => {
-          const evs = global.FutsalState.getMatchEvents(m.id);
-          const live = m.liveState || {};
-          const ids = new Set(
-            Object.keys(live.playerTimes || {})
-              .concat(live.onCourtIds || [])
-              .concat(live.benchIds || [])
-          );
-          let hasTime = false;
-          ids.forEach((id) => {
-            if (global.FutsalState.getPlayerLiveTime(m, id).totalMs > 0) hasTime = true;
-          });
-          return m.status !== 'pre' || evs.length > 0 || hasTime;
-        })
-        .sort((a, b) => {
-          const ja = extractJ(a.title);
-          const jb = extractJ(b.title);
-          if (ja !== jb) return ja - jb;
-          const da = String(a.date || '');
-          const db = String(b.date || '');
-          if (da !== db) return da.localeCompare(db);
-          return (a.createdAt || 0) - (b.createdAt || 0);
-        });
+      const playedMatchesOrdered = sortMatchesChronological(matches).filter(isPlayedMatch);
 
       const lastFive = playedMatchesOrdered.slice(-5);
       const streakHtml =
@@ -1990,6 +2049,8 @@
       const resText =
         m.status === 'pre'
           ? 'PENDIENTE'
+          : m.status !== 'finished'
+          ? 'EN CURSO'
           : gf > ga
           ? 'VICTORIA'
           : gf < ga
@@ -2105,20 +2166,29 @@
 
           <div class="stats-hero-controls">
             <div class="stats-seg-control" role="group" aria-label="Alcance">
-              <button type="button" class="stats-seg-btn ${isSeason ? 'active' : ''}" id="btn-scope-season">Temporada (${team.matches})</button>
+              <button type="button" class="stats-seg-btn ${isSeason ? 'active' : ''}" id="btn-scope-season">Temporada (${seasonMatchesCount})</button>
               <button type="button" class="stats-seg-btn ${!isSeason ? 'active' : ''}" id="btn-scope-match" ${matches.length === 0 ? 'disabled' : ''}>Por partido</button>
             </div>
 
             ${
-              !isSeason && matches.length > 0
-                ? `<select id="stats-match-select" class="control-select stats-match-select">
-                    ${matches
-                      .map(
-                        (m) =>
-                          `<option value="${m.id}" ${matchForScope && m.id === matchForScope.id ? 'selected' : ''}>${escapeHtml(m.title)} · ${global.FutsalState.isMatchAway(m) ? 'Visitante' : 'Local'} vs ${escapeHtml(m.opponentName)}</option>`
-                      )
-                      .join('')}
-                  </select>`
+              !isSeason && orderedMatchesList.length > 0
+                ? (() => {
+                    const curIdx = matchForScope ? orderedMatchesList.findIndex((m) => m.id === matchForScope.id) : 0;
+                    const hasPrev = curIdx > 0;
+                    const hasNext = curIdx >= 0 && curIdx < orderedMatchesList.length - 1;
+                    return `<div class="stats-match-nav-group">
+                      ${orderedMatchesList.length > 1 ? `<button type="button" class="btn btn-sm stats-match-nav-btn" id="btn-stats-prev-match" ${hasPrev ? '' : 'disabled'} title="Jornada anterior" aria-label="Partido anterior">‹</button>` : ''}
+                      <select id="stats-match-select" class="control-select stats-match-select">
+                        ${orderedMatchesList
+                          .map(
+                            (m) =>
+                              `<option value="${escapeHtml(m.id)}" ${matchForScope && m.id === matchForScope.id ? 'selected' : ''}>${escapeHtml(m.title)} · ${global.FutsalState.isMatchAway(m) ? 'Visitante' : 'Local'} vs ${escapeHtml(m.opponentName)}</option>`
+                          )
+                          .join('')}
+                      </select>
+                      ${orderedMatchesList.length > 1 ? `<button type="button" class="btn btn-sm stats-match-nav-btn" id="btn-stats-next-match" ${hasNext ? '' : 'disabled'} title="Siguiente jornada" aria-label="Siguiente partido">›</button>` : ''}
+                    </div>`;
+                  })()
                 : ''
             }
 
@@ -2132,10 +2202,18 @@
           </div>
         </div>
 
+        <div class="stats-jump-bar" aria-label="Ir rápido a sección">
+          <button type="button" class="stats-jump-chip" data-jump-target="stats-sec-kpis">Resumen</button>
+          <button type="button" class="stats-jump-chip" data-jump-target="stats-sec-analysis">Análisis</button>
+          ${!isSeason && matchForScope ? '<button type="button" class="stats-jump-chip" data-jump-target="stats-sec-rotations">Rotaciones</button>' : ''}
+          <button type="button" class="stats-jump-chip" data-jump-target="stats-players-section">Jugadores</button>
+          ${isSeason ? '<button type="button" class="stats-jump-chip" data-jump-target="stats-sec-history">Historial</button>' : ''}
+        </div>
+
         ${balanceBannerHtml}
 
         <!-- 1. Rejilla KPI principal + Posesión siempre visible -->
-        <div class="stats-kpi-grid">
+        <div class="stats-kpi-grid" id="stats-sec-kpis">
           ${
             !isSeason &&
             matchForScope &&
@@ -2219,13 +2297,14 @@
               <strong class="stats-kpi-big is-defense-val">${team.recoveries} <small class="kpi-unit">recup.</small> · ${team.saves} <small class="kpi-unit">paradas</small></strong>
             </div>
             ${renderSplitBar(team.saves, team.goalsAgainst, gkPct, 'is-teal')}
-            <div class="stats-kpi-foot">Recuperaciones: <strong>${team.recoveries}</strong> · Paradas: <strong>${team.saves}</strong> · Encajados: <strong>${team.goalsAgainst}</strong>${gkTotal > 0 ? ` (${gkPct}%)` : ''}</div>
+            <div class="stats-kpi-foot">Recuperaciones: <strong>${team.recoveries}</strong> · Paradas: <strong>${team.saves}</strong> · Encajados: <strong>${team.goalsAgainst}</strong>${gkTotal > 0 ? ` (${gkPct}%)` : ''} · ${totalYellow} TA / ${totalRed} TR</div>
           </div>
 
           ${possessionCardHtml}
         </div>
 
         <!-- 2. Eficiencia (6 tarjetas explicadas) -->
+        <div id="stats-sec-analysis"></div>
         ${renderEfficiencyHtml(efficiency, isSeason)}
 
         <!-- 3. Nosotros vs Rival(es) + Local vs Visitante / Goleadores -->
@@ -2320,34 +2399,90 @@
       });
     }
 
-    container.querySelectorAll('[data-player-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        playerTab = btn.dataset.playerTab || 'summary';
-        renderStatsView();
+    const prevMatchBtn = container.querySelector('#btn-stats-prev-match');
+    if (prevMatchBtn) {
+      prevMatchBtn.addEventListener('click', () => {
+        const curIdx = matchForScope ? orderedMatchesList.findIndex((m) => m.id === matchForScope.id) : 0;
+        if (curIdx > 0) {
+          selectedMatchId = orderedMatchesList[curIdx - 1].id;
+          renderStatsView();
+        }
+      });
+    }
+
+    const nextMatchBtn = container.querySelector('#btn-stats-next-match');
+    if (nextMatchBtn) {
+      nextMatchBtn.addEventListener('click', () => {
+        const curIdx = matchForScope ? orderedMatchesList.findIndex((m) => m.id === matchForScope.id) : -1;
+        if (curIdx >= 0 && curIdx < orderedMatchesList.length - 1) {
+          selectedMatchId = orderedMatchesList[curIdx + 1].id;
+          renderStatsView();
+        }
+      });
+    }
+
+    container.querySelectorAll('[data-jump-target]').forEach((jBtn) => {
+      jBtn.addEventListener('click', () => {
+        const target = document.getElementById(jBtn.dataset.jumpTarget);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     });
 
-    container.querySelectorAll('[data-sort-col]').forEach((th) => {
-      th.addEventListener('click', () => {
-        const key = th.dataset.sortCol;
-        if (sortKey === key) {
-          sortDir = sortDir === 'desc' ? 'asc' : 'desc';
-        } else {
-          sortKey = key;
-          sortDir = key === 'number' || key === 'name' ? 'asc' : 'desc';
-        }
-        renderStatsView();
+    function bindPlayersSectionEvents(sectionEl) {
+      if (!sectionEl) return;
+      sectionEl.querySelectorAll('[data-player-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playerTab = btn.dataset.playerTab || 'summary';
+          rerenderPlayersSectionOnly();
+        });
       });
-    });
 
-    container.querySelectorAll('[data-open-stats-player]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const plId = el.dataset.openStatsPlayer;
-        if (plId && global.FutsalUISquad && typeof global.FutsalUISquad.openPlayerProfile === 'function') {
-          global.FutsalUISquad.openPlayerProfile(plId);
-        }
+      sectionEl.querySelectorAll('[data-sort-col]').forEach((th) => {
+        th.addEventListener('click', () => {
+          const key = th.dataset.sortCol;
+          if (sortKey === key) {
+            sortDir = sortDir === 'desc' ? 'asc' : 'desc';
+          } else {
+            sortKey = key;
+            sortDir = key === 'number' || key === 'name' ? 'asc' : 'desc';
+          }
+          rerenderPlayersSectionOnly();
+        });
       });
-    });
+
+      sectionEl.querySelectorAll('[data-open-stats-player]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const plId = el.dataset.openStatsPlayer;
+          if (plId && global.FutsalUISquad && typeof global.FutsalUISquad.openPlayerProfile === 'function') {
+            global.FutsalUISquad.openPlayerProfile(plId);
+          }
+        });
+      });
+    }
+
+    function rerenderPlayersSectionOnly() {
+      const curSection = document.getElementById('stats-players-section');
+      if (!curSection) {
+        renderStatsView();
+        return;
+      }
+      const nextSorted = sortRows(rows);
+      const nextCols = getColumnsForTab(playerTab);
+      curSection.outerHTML = renderPlayersSectionHtml({
+        sortedRows: nextSorted,
+        rows,
+        team,
+        cols: nextCols,
+        playerTab,
+        sortKey,
+        sortDir,
+        kitOpts,
+        isSeason
+      });
+      bindPlayersSectionEvents(document.getElementById('stats-players-section'));
+    }
+
+    bindPlayersSectionEvents(document.getElementById('stats-players-section'));
 
     container.querySelectorAll('[data-streak-match]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2475,24 +2610,22 @@
           </table>
         </div>
 
-        <div class="modal-actions" style="margin-top:12px;">
-          <button type="button" class="btn btn-danger-soft" id="btn-bl-reset" style="margin-right:auto;">Poner a cero</button>
+        <div class="modal-actions modal-actions-spread" style="margin-top:12px;">
+          <button type="button" class="btn btn-danger-soft btn-bl-reset" id="btn-bl-reset">Poner a cero</button>
           <button type="button" class="btn" id="btn-bl-cancel">Cancelar</button>
           <button type="button" class="btn btn-primary" id="btn-bl-save">Guardar datos previos</button>
         </div>
       </div>
-    `);
+    `, { wide: true });
 
     const modalCard = document.getElementById('modal-card');
     if (modalCard) {
-      modalCard.classList.add('is-wide-modal');
       modalCard.querySelectorAll('input[type="number"]').forEach((inp) => {
         inp.addEventListener('focus', () => inp.select());
       });
     }
 
     const cleanupWide = () => {
-      if (modalCard) modalCard.classList.remove('is-wide-modal');
       closeModal();
     };
 
@@ -2553,6 +2686,8 @@
     openMatchStats,
     resetNavigationState,
     buildStatsDataset,
-    openSeasonBaselineModal
+    openSeasonBaselineModal,
+    isPlayedMatch,
+    sortMatchesChronological
   };
 })(window);

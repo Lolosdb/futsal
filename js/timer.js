@@ -33,8 +33,9 @@
   }
 
   function formatMatchMinute(half, elapsedSec) {
-    const min = Math.floor(elapsedSec / 60);
-    const sec = elapsedSec % 60;
+    const safeSec = Math.max(0, Math.floor(Number(elapsedSec) || 0));
+    const min = Math.floor(safeSec / 60);
+    const sec = safeSec % 60;
     const prefix = half === 2 ? '2.ª P' : '1.ª P';
     return `${prefix} · ${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
   }

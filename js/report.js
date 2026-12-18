@@ -130,10 +130,10 @@
       goalsForH2: 0,
       goalsAgainstH1: 0,
       goalsAgainstH2: 0,
-      foulsForH1: live.opponentFouls ? live.opponentFouls.half1 || 0 : 0,
-      foulsForH2: live.opponentFouls ? live.opponentFouls.half2 || 0 : 0,
-      foulsAgainstH1: live.teamFouls ? live.teamFouls.half1 || 0 : 0,
-      foulsAgainstH2: live.teamFouls ? live.teamFouls.half2 || 0 : 0,
+      foulsForH1: 0,
+      foulsForH2: 0,
+      foulsAgainstH1: 0,
+      foulsAgainstH2: 0,
       cornersFor: 0,
       cornersAgainst: 0,
       passesOk: 0,
@@ -244,8 +244,12 @@
       } else if (ev.type === 'corner_against') {
         team.cornersAgainst += 1;
       } else if (ev.type === 'foul_for') {
+        if (ev.half === 2) team.foulsForH2 += 1;
+        else team.foulsForH1 += 1;
         if (pr) pr.foulsReceived += 1;
       } else if (ev.type === 'foul_against') {
+        if (ev.half === 2) team.foulsAgainstH2 += 1;
+        else team.foulsAgainstH1 += 1;
         if (pr) pr.foulsCommitted += 1;
       }
 
@@ -340,7 +344,11 @@
       Math.round(((live.clock && live.clock.durationMs) || global.FutsalTimer.HALF_DURATION_MS) / 60000);
 
     const resultText =
-      team.goalsFor > team.goalsAgainst
+      match.status === 'pre'
+        ? 'PENDIENTE'
+        : match.status !== 'finished'
+        ? 'EN CURSO'
+        : team.goalsFor > team.goalsAgainst
         ? 'VICTORIA'
         : team.goalsFor < team.goalsAgainst
         ? 'DERROTA'
@@ -381,22 +389,43 @@
     const live = (match && match.liveState) || {};
     const clock = live.clock || {};
     const hasH2Event = events.some((ev) => ev.half === 2);
+    const hasRecordedPlayerTime = Object.values(live.playerTimes || {}).some(
+      (pt) => Number(pt && pt.totalMs) > 0 || Boolean(pt && pt.activeSince)
+    );
     const halves = [1];
-    if (match.status === 'half2' || match.status === 'finished' || clock.half === 2 || hasH2Event) {
+    if (
+      match.status === 'half2' ||
+      clock.half === 2 ||
+      hasH2Event ||
+      (match.status === 'finished' && !clock.half && !events.length && !hasRecordedPlayerTime)
+    ) {
       halves.push(2);
     }
 
     const halfLenSec = Math.max(60, (Number(durationMin) || 25) * 60);
     const clampSec = (s) => Math.max(0, Math.min(halfLenSec, Number(s) || 0));
+    if (match.status === 'pre' || (events.length === 0 && !hasRecordedPlayerTime)) {
+      return { halves, halfLenSec, halfEndSec: { 1: 0, 2: 0 }, segments: [] };
+    }
+
     const halfEndSec = {};
     halves.forEach((h) => {
-      if (h === clock.half && match.status !== 'finished') {
-        const maxEvSec = events.reduce((mx, ev) => (ev.half === h ? Math.max(mx, clampSec(ev.elapsedSec)) : mx), 0);
+      const maxEvSec = events.reduce((mx, ev) => (ev.half === h ? Math.max(mx, clampSec(ev.elapsedSec)) : mx), 0);
+      if (h === clock.half) {
         const liveSec =
           global.FutsalTimer && typeof global.FutsalTimer.getElapsedSeconds === 'function'
             ? clampSec(global.FutsalTimer.getElapsedSeconds(clock))
             : 0;
-        halfEndSec[h] = Math.max(maxEvSec, liveSec);
+        if (match.status === 'finished') {
+          const remMs = Number(clock.remainingMs);
+          if (Number.isFinite(remMs) && remMs > 0 && liveSec > 0) {
+            halfEndSec[h] = Math.max(maxEvSec, liveSec);
+          } else {
+            halfEndSec[h] = halfLenSec;
+          }
+        } else {
+          halfEndSec[h] = Math.max(maxEvSec, liveSec);
+        }
       } else {
         halfEndSec[h] = halfLenSec;
       }
@@ -429,7 +458,7 @@
 
       const switchCourt = (tSec, nextSet) => {
         const t = Math.min(endLimit, Math.max(curStart, tSec));
-        if (t > curStart && curSeg.ids.length > 0) {
+        if ((t > curStart || curSeg.gf > 0 || curSeg.ga > 0) && curSeg.ids.length > 0) {
           curSeg.end = t;
           segments.push(curSeg);
         }
@@ -479,7 +508,7 @@
         }
       });
 
-      if (endLimit > curStart && curSeg.ids.length > 0) {
+      if ((endLimit > curStart || curSeg.gf > 0 || curSeg.ga > 0) && curSeg.ids.length > 0) {
         curSeg.end = endLimit;
         segments.push(curSeg);
       }
@@ -493,7 +522,7 @@
     const { getPlayerById } = global.FutsalState;
     segments.forEach((seg) => {
       const dur = seg.end - seg.start;
-      if (dur <= 0 || seg.ids.length === 0) return;
+      if ((dur <= 0 && seg.gf === 0 && seg.ga === 0) || seg.ids.length === 0) return;
 
       const qKey = seg.ids.join('|');
       if (!quintetMap[qKey]) {
@@ -612,37 +641,114 @@
   function computeEfficiencyMetrics(team) {
     const passTot = team.passesOk + team.passesFail;
     const shotTot = team.shotsOn + team.shotsOff;
-    const saveTot = team.saves + team.goalsAgainst;
+    const efGf = typeof team.liveGoalsFor === 'number' ? team.liveGoalsFor : team.goalsFor;
+    const efGa = typeof team.liveGoalsAgainst === 'number' ? team.liveGoalsAgainst : team.goalsAgainst;
+    const saveTot = team.saves + efGa;
     return {
       passPct: passTot > 0 ? `${pctNum(team.passesOk, passTot)}%` : '—',
       shotsOnPct: shotTot > 0 ? `${pctNum(team.shotsOn, shotTot)}%` : '—',
-      conversion: shotTot > 0 ? `${pctNum(team.goalsFor, shotTot)}%` : '—',
-      shotsPerGoal: team.goalsFor > 0 ? (shotTot / team.goalsFor).toFixed(1) : '—',
+      conversion: shotTot > 0 ? `${pctNum(efGf, shotTot)}%` : '—',
+      shotsPerGoal: shotTot > 0 && efGf > 0 ? (shotTot / efGf).toFixed(1) : '—',
       savePct: saveTot > 0 ? `${pctNum(team.saves, saveTot)}%` : '—',
       recVsTurn: `${team.recoveries} / ${team.turnovers}`
     };
+  }
+
+  function extractJornadaOrderReport(title) {
+    const mNum = String(title || '').match(/\d+/);
+    if (!mNum) return Number.MAX_SAFE_INTEGER;
+    const n = parseInt(mNum[0], 10);
+    return Number.isFinite(n) && n < 1000 ? n : Number.MAX_SAFE_INTEGER;
+  }
+
+  function sortMatchesChronologicalReport(matches) {
+    return (matches || []).slice().sort((a, b) => {
+      const ja = extractJornadaOrderReport(a.title);
+      const jb = extractJornadaOrderReport(b.title);
+      if (ja !== jb) return ja - jb;
+      const da = String(a.date || '');
+      const db = String(b.date || '');
+      if (da !== db) return da.localeCompare(db);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+  }
+
+  function isPlayedMatchReport(m, preloadedEvents) {
+    if (!m) return false;
+    const live = m.liveState || {};
+    const gf = Number(live.teamScore) || 0;
+    const ga = Number(live.opponentScore) || 0;
+    if (m.status !== 'pre' || gf > 0 || ga > 0) return true;
+    const evs =
+      preloadedEvents ||
+      (global.FutsalState && typeof global.FutsalState.getMatchEvents === 'function'
+        ? global.FutsalState.getMatchEvents(m.id)
+        : []);
+    if (evs && evs.length > 0) return true;
+    if (global.FutsalState && typeof global.FutsalState.getPlayerLiveTime === 'function') {
+      const ids = new Set(
+        Object.keys(live.playerTimes || {})
+          .concat(live.onCourtIds || [])
+          .concat(live.benchIds || [])
+      );
+      let hasTime = false;
+      ids.forEach((id) => {
+        if (global.FutsalState.getPlayerLiveTime(m, id).totalMs > 0) hasTime = true;
+      });
+      if (hasTime) return true;
+    }
+    return false;
+  }
+
+  function isRowActiveReport(r) {
+    if (!r) return false;
+    return (
+      r.matchesPlayed > 0 ||
+      r.totalMs > 0 ||
+      r.goals > 0 ||
+      r.assists > 0 ||
+      r.passesOk > 0 ||
+      r.passesFail > 0 ||
+      r.turnovers > 0 ||
+      r.shotsOn > 0 ||
+      r.shotsOff > 0 ||
+      r.dribbleOk > 0 ||
+      r.recoveries > 0 ||
+      r.foulsCommitted > 0 ||
+      r.foulsReceived > 0 ||
+      r.yellow > 0 ||
+      r.red > 0 ||
+      r.saves > 0 ||
+      r.goalsConceded > 0
+    );
   }
 
   /** Selecciona los líderes por categoría para Partido o Temporada. */
   function pickLeadersFromRows(rows, options) {
     const opts = options || {};
     const seasonMode = Boolean(opts.seasonMode);
-    const fallbackMatches = Math.max(1, Number(opts.fallbackMatches) || 1);
     const formatWinners = (winners) => {
       const names = winners.map((r) => `${r.player.number} ${r.player.name}`);
       if (names.length <= 2) return names.join(' / ');
       return `${names[0]} / ${names[1]} y ${names.length - 2} más`;
     };
-    const getPj = (w) => Math.max(1, Number(w.matchesPlayed) || fallbackMatches);
-    const hasUniformPj = (ws) => ws.every((w) => getPj(w) === getPj(ws[0]));
-    const perMatchSuffix = (m, ws, signed) => {
-      if (!seasonMode || !hasUniformPj(ws)) return '';
-      const avg = (m / getPj(ws[0])).toFixed(1);
+    const getPj = (w, useLive) => {
+      const raw = useLive && w.liveMatchesPlayed !== undefined ? w.liveMatchesPlayed : w.matchesPlayed;
+      return Math.max(0, Number(raw) || 0);
+    };
+    const hasUniformPositivePj = (ws, useLive) =>
+      ws.length > 0 && getPj(ws[0], useLive) > 0 && ws.every((w) => getPj(w, useLive) === getPj(ws[0], useLive));
+    const perMatchSuffix = (m, ws, signed, useLive) => {
+      if (!seasonMode || !hasUniformPositivePj(ws, useLive)) return '';
+      const avg = (m / getPj(ws[0], useLive)).toFixed(1);
       return ` (${signed && m >= 0 ? '+' : ''}${avg}/PJ)`;
     };
 
     const leaders = [];
-    const activePool = seasonMode ? rows.filter((r) => !r.player.deleted || r.matchesPlayed > 0 || r.totalMs > 0) : rows;
+    const activePool = (rows || []).filter((r) => {
+      if (!r || !r.player || r.player.deleted || r.player.active === false) return false;
+      return true;
+    });
     const pickFrom = (title, getVal, formatVal) => {
       let max = -Infinity;
       let winners = [];
@@ -664,8 +770,8 @@
       });
     };
 
-    pickFrom('Más goles', (r) => r.goals, (m, ws) => `${m}${perMatchSuffix(m, ws, false)}`);
-    pickFrom('Más asistencias', (r) => r.assists, (m, ws) => `${m}${perMatchSuffix(m, ws, false)}`);
+    pickFrom('Más goles', (r) => r.goals, (m, ws) => `${m}${perMatchSuffix(m, ws, false, false)}`);
+    pickFrom('Más asistencias', (r) => r.assists, (m, ws) => `${m}${perMatchSuffix(m, ws, false, false)}`);
     pickFrom(
       'Más pases buenos',
       (r) => r.passesOk,
@@ -673,13 +779,13 @@
         const pcts = ws.map((w) => pctNum(w.passesOk, w.passesOk + w.passesFail));
         const samePct = pcts.every((p) => p === pcts[0]);
         if (seasonMode) {
-          const pjTxt = hasUniformPj(ws) ? ` · ${(m / getPj(ws[0])).toFixed(1)}/PJ` : '';
-          return samePct ? `${m} (${pcts[0]}%${pjTxt})` : `${m} pases${perMatchSuffix(m, ws, false)}`;
+          const pjTxt = hasUniformPositivePj(ws, true) ? ` · ${(m / getPj(ws[0], true)).toFixed(1)}/PJ` : '';
+          return samePct ? `${m} (${pcts[0]}%${pjTxt})` : `${m} pases${perMatchSuffix(m, ws, false, true)}`;
         }
         return samePct ? `${m} (${pcts[0]}%)` : `${m} pases`;
       }
     );
-    pickFrom('Más recuperaciones', (r) => r.recoveries, (m, ws) => `${m}${perMatchSuffix(m, ws, false)}`);
+    pickFrom('Más recuperaciones', (r) => r.recoveries, (m, ws) => `${m}${perMatchSuffix(m, ws, false, true)}`);
     pickFrom(
       'Más tiros',
       (r) => r.shotsOn + r.shotsOff,
@@ -687,27 +793,25 @@
         const ons = ws.map((w) => w.shotsOn);
         const sameOn = ons.every((o) => o === ons[0]);
         if (seasonMode) {
-          const pjTxt = hasUniformPj(ws) ? ` · ${(m / getPj(ws[0])).toFixed(1)}/PJ` : '';
-          return sameOn ? `${m} (${ons[0]} TP${pjTxt})` : `${m} tiros${perMatchSuffix(m, ws, false)}`;
+          const pjTxt = hasUniformPositivePj(ws, true) ? ` · ${(m / getPj(ws[0], true)).toFixed(1)}/PJ` : '';
+          return sameOn ? `${m} (${ons[0]} TP${pjTxt})` : `${m} tiros${perMatchSuffix(m, ws, false, true)}`;
         }
         return sameOn ? `${m} (${ons[0]} a puerta)` : `${m} tiros`;
       }
     );
-    if (seasonMode) {
-      pickFrom(
-        'Más minutos',
-        (r) => r.totalMs,
-        (m, ws) => {
-          const totStr = global.FutsalTimer.formatElapsedClock(m);
-          if (!hasUniformPj(ws)) return totStr;
-          const avgStr = global.FutsalTimer.formatElapsedClock(Math.round(m / getPj(ws[0])));
-          return `${totStr} (${avgStr}/PJ)`;
-        }
-      );
-    }
-    pickFrom('Más regates', (r) => r.dribbleOk, (m, ws) => `${m}${perMatchSuffix(m, ws, false)}`);
-    pickFrom('Mejor +/-', (r) => r.plusMinus, (m, ws) => `+${m}${perMatchSuffix(m, ws, true)}`);
-    pickFrom('Más paradas', (r) => r.saves, (m, ws) => `${m}${perMatchSuffix(m, ws, false)}`);
+    pickFrom(
+      'Más minutos',
+      (r) => r.totalMs,
+      (m, ws) => {
+        const totStr = global.FutsalTimer.formatElapsedClock(m);
+        if (!seasonMode || !hasUniformPositivePj(ws, true)) return totStr;
+        const avgStr = global.FutsalTimer.formatElapsedClock(Math.round(m / getPj(ws[0], true)));
+        return `${totStr} (${avgStr}/PJ)`;
+      }
+    );
+    pickFrom('Más regates', (r) => r.dribbleOk, (m, ws) => `${m}${perMatchSuffix(m, ws, false, true)}`);
+    pickFrom('Mejor +/-', (r) => r.plusMinus, (m, ws) => `+${m}${perMatchSuffix(m, ws, true, true)}`);
+    pickFrom('Más paradas', (r) => r.saves, (m, ws) => `${m}${perMatchSuffix(m, ws, false, true)}`);
 
     return leaders;
   }
@@ -823,9 +927,7 @@
         if (a.elapsedSec !== b.elapsedSec) return a.elapsedSec - b.elapsedSec;
         return (a.createdAt || 0) - (b.createdAt || 0);
       });
-      const hasScore = (live.teamScore || 0) > 0 || (live.opponentScore || 0) > 0;
-      const isPlayed = m.status !== 'pre' || hasScore || evs.length > 0;
-      if (!isPlayed) return;
+      if (!isPlayedMatchReport(m, evs)) return;
 
       const gf = live.teamScore || 0;
       const ga = live.opponentScore || 0;
@@ -1359,6 +1461,9 @@
         if (col.always) return true;
         if (col.showGroup === 'pass') return rowsPassTot > 0;
         if (col.showGroup === 'shot') return rowsShotTot > 0;
+        if (col.key === 'fc') return colSums.foulsCommitted > 0 || (team.foulsAgainstH1 + team.foulsAgainstH2) > 0;
+        if (col.key === 'fr') return colSums.foulsReceived > 0 || (team.foulsForH1 + team.foulsForH2) > 0;
+        if (col.key === 'enc') return colSums.goalsConceded > 0 || team.goalsAgainst > 0;
         return Boolean(col.sumKey && colSums[col.sumKey] > 0);
       })
       .map((col) => ({ ...col }));
@@ -1395,9 +1500,11 @@
           { key: 'son', get: (r) => r.shotsOn },
           { key: 'dok', get: (r) => r.dribbleOk },
           { key: 'rec', get: (r) => r.recoveries },
+          { key: 'fr', get: (r) => r.foulsReceived },
           { key: 'par', get: (r) => r.saves }
         ]
       : [
+          { key: 'min', get: (r) => r.totalMs },
           { key: 'g', get: (r) => r.goals },
           { key: 'a', get: (r) => r.assists },
           { key: 'pok', get: (r) => r.passesOk },
@@ -1410,7 +1517,9 @@
         ];
 
     const maxByKey = {};
-    const activeRowsForMax = isSeason ? rows.filter((r) => r.matchesPlayed > 0 || r.totalMs > 0) : rows;
+    const activeRowsForMax = rows.filter(
+      (r) => r.player && !r.player.deleted && r.player.active !== false && (!isSeason || isRowActiveReport(r))
+    );
     maxStatSpecs.forEach((spec) => {
       const mx = activeRowsForMax.reduce((best, r) => Math.max(best, spec.get(r)), -Infinity);
       if (mx > 0) maxByKey[spec.key] = { max: mx, get: spec.get };
@@ -1493,9 +1602,9 @@
       }
       const pAttempts = r.passesOk + r.passesFail;
       const sAttempts = r.shotsOn + r.shotsOff;
-      const isInactive = isSeason && r.matchesPlayed === 0;
+      const isInactive = isSeason && !isRowActiveReport(r);
       const maxFlags = {};
-      if (!isInactive) {
+      if (!isInactive && r.player && !r.player.deleted && r.player.active !== false) {
         Object.keys(maxByKey).forEach((k) => {
           if (maxByKey[k].get(r) === maxByKey[k].max) maxFlags[k] = true;
         });
@@ -1504,7 +1613,7 @@
         {
           num: r.player.number,
           name: r.player.name,
-          role: r.role ? r.role.slice(0, 5) + '.' : '',
+          role: r.role ? (r.role === 'Extra' ? 'Extra' : r.role.slice(0, 5) + '.') : '',
           pj: r.matchesPlayed,
           min: global.FutsalTimer.formatElapsedClock(r.totalMs),
           pm: r.plusMinus > 0 ? `+${r.plusMinus}` : String(r.plusMinus),
@@ -1567,8 +1676,8 @@
         sp: pdfPct(team.shotsOn, shotTot),
         dok: team.dribbleOk,
         rec: team.recoveries,
-        fc: colSums.foulsCommitted,
-        fr: colSums.foulsReceived,
+        fc: team.foulsAgainstH1 + team.foulsAgainstH2,
+        fr: team.foulsForH1 + team.foulsForH2,
         ta: isSeason ? colSums.yellow : team.yellow,
         tr: isSeason ? colSums.red : team.red,
         par: team.saves,
@@ -1607,7 +1716,7 @@
       pdf.text(ln, M + 8, y + 23 + idx * 11, 7, false, MUTED, 'left', CW - 16);
     });
     pdf.text(
-      'Fondo dorado = máximo del equipo · %P/%T: verde >= 85/60, ámbar >= 70/40, rojo por debajo',
+      'Fondo dorado = máximo del equipo · %P/%T (mín. 5 pases / 2 tiros): verde >= 85/60, ámbar >= 70/40, rojo por debajo',
       M + 8,
       y + 23 + descLines.length * 11,
       7,
@@ -1912,7 +2021,13 @@
 
     // Badge resultado arriba derecha
     const resRgb =
-      resultText === 'VICTORIA' ? GREEN_BRIGHT : resultText === 'DERROTA' ? RED_BRIGHT : BLUE;
+      resultText === 'VICTORIA'
+        ? GREEN_BRIGHT
+        : resultText === 'DERROTA'
+        ? RED_BRIGHT
+        : resultText === 'PENDIENTE'
+        ? MUTED
+        : BLUE;
     pdf.rect(pdf.W - M - 110, 18, 110, 26, resRgb);
     pdf.text(resultText, pdf.W - M - 55, 35, 11, true, WHITE, 'center');
 
@@ -2118,7 +2233,7 @@
     // =====================================================================
     pdf.newPage();
     pdf.rect(0, 0, pdf.W, 44, DARK);
-    pdf.text(`ANÁLISIS DEL PARTIDO · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE);
+    pdf.text(`ANÁLISIS DEL PARTIDO · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE, 'left', CW - 180);
     pdf.text(`${formatDisplayDate(match.date)} · Partes de ${durationMin} min`, pdf.W - M, 26, 9, false, '0.80 0.84 0.90', 'right');
     y = 56;
 
@@ -2163,7 +2278,7 @@
     // =====================================================================
     pdf.newPage();
     pdf.rect(0, 0, pdf.W, 44, DARK);
-    pdf.text(`LÍNEA DE TIEMPO Y ROTACIONES · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE);
+    pdf.text(`LÍNEA DE TIEMPO Y ROTACIONES · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE, 'left', CW - 110);
     pdf.text(`Partes de ${durationMin} min`, pdf.W - M, 26, 9, false, '0.80 0.84 0.90', 'right');
     y = 56;
 
@@ -2231,10 +2346,6 @@
             pdf.dashedLine(mx, tlAxisY, mx, tlAxisY + 29, AMBER, 0.9, 2);
             pdf.text('5.ª F', mx + 2, tlAxisY + 29, 6, true, AMBER);
           }
-        } else if (mk.kind === 'timeout') {
-          const ty = mk.side === 'us' ? tlAxisY - 27 : tlAxisY + 19;
-          pdf.rect(mx - 6, ty, 12, 8, WHITE, DARK, 0.5);
-          pdf.text('TM', mx, ty + 6, 5.6, true, DARK, 'center');
         }
       });
 
@@ -2480,7 +2591,7 @@
     pdf.newPage();
     pdf.rect(0, 0, pdf.W, 44, DARK);
     const actaTitlePrefix = actaMode === 'summary' ? 'ACTA CRONOLÓGICA (RESUMIDA)' : 'ACTA CRONOLÓGICA';
-    pdf.text(`${actaTitlePrefix} · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE);
+    pdf.text(`${actaTitlePrefix} · ${match.title} vs ${match.opponentName}`, M, 26, 12, true, WHITE, 'left', CW - 165);
     const actaCountTxt =
       actaMode === 'summary'
         ? `Eventos mostrados: ${actaEvents.length} de ${timeline.length}`
@@ -3109,6 +3220,9 @@
       if (col.always) return true;
       if (col.showGroup === 'pass') return rowsPassTot > 0;
       if (col.showGroup === 'shot') return rowsShotTot > 0;
+      if (col.key === 'fc') return colSums.foulsCommitted > 0 || (team.foulsAgainstH1 + team.foulsAgainstH2) > 0;
+      if (col.key === 'fr') return colSums.foulsReceived > 0 || (team.foulsForH1 + team.foulsForH2) > 0;
+      if (col.key === 'enc') return colSums.goalsConceded > 0 || team.goalsAgainst > 0;
       return Boolean(col.sumKey && colSums[col.sumKey] > 0);
     });
     const colCount = visibleCols.length;
@@ -3151,9 +3265,11 @@
           { key: 'son', get: (r) => r.shotsOn },
           { key: 'dok', get: (r) => r.dribbleOk },
           { key: 'rec', get: (r) => r.recoveries },
+          { key: 'fr', get: (r) => r.foulsReceived },
           { key: 'par', get: (r) => r.saves }
         ]
       : [
+          { key: 'min', get: (r) => r.totalMs },
           { key: 'g', get: (r) => r.goals },
           { key: 'a', get: (r) => r.assists },
           { key: 'pok', get: (r) => r.passesOk },
@@ -3164,7 +3280,9 @@
           { key: 'par', get: (r) => r.saves },
           { key: 'pm', get: (r) => r.plusMinus }
         ];
-    const activeRowsForMax = isSeason ? rows.filter((r) => r.matchesPlayed > 0 || r.totalMs > 0) : rows;
+    const activeRowsForMax = rows.filter(
+      (r) => r.player && !r.player.deleted && r.player.active !== false && (!isSeason || isRowActiveReport(r))
+    );
     const maxByKey = {};
     maxStatSpecs.forEach((spec) => {
       const mx = activeRowsForMax.reduce((best, r) => Math.max(best, spec.get(r)), -Infinity);
@@ -3173,7 +3291,7 @@
 
     rows.forEach((r, idx) => {
       const z = idx % 2 === 1;
-      const isInactive = isSeason && r.matchesPlayed === 0;
+      const isInactive = isSeason && !isRowActiveReport(r);
       const nameC = isInactive ? (z ? XS.ZEBRA_MUTED_TEXT : XS.MUTED_TEXT) : (z ? XS.ZEBRA_PLAYER_BOLD : XS.PLAYER_BOLD);
       const txtC = isInactive ? (z ? XS.ZEBRA_MUTED_NUM : XS.MUTED_NUM) : (z ? XS.ZEBRA_TEXT : XS.CELL);
       const numC = isInactive ? (z ? XS.ZEBRA_MUTED_NUM : XS.MUTED_NUM) : (z ? XS.ZEBRA_NUM : XS.CELL_NUM);
@@ -3185,7 +3303,7 @@
       const dorsalVal = Number(r.player.number);
 
       const maxFlags = {};
-      if (!isInactive) {
+      if (!isInactive && r.player && !r.player.deleted && r.player.active !== false) {
         Object.keys(maxByKey).forEach((k) => {
           if (maxByKey[k].get(r) === maxByKey[k].max) maxFlags[k] = true;
         });
@@ -3300,8 +3418,8 @@
         sof: team.shotsOff,
         dok: team.dribbleOk,
         rec: team.recoveries,
-        fc: colSums.foulsCommitted,
-        fr: colSums.foulsReceived,
+        fc: team.foulsAgainstH1 + team.foulsAgainstH2,
+        fr: team.foulsForH1 + team.foulsForH2,
         ta: isSeason ? colSums.yellow : team.yellow,
         tr: isSeason ? colSums.red : team.red,
         par: team.saves,
@@ -3338,7 +3456,7 @@
       makeExcelMergedRow(
         colCount,
         22,
-        'Resaltado dorado = líder del equipo en columna positiva · Semáforo %P / %T: verde >= 85% / 60%, ámbar >= 70% / 40%, rojo por debajo.',
+        'Resaltado dorado = líder del equipo en columna positiva · Semáforo %P / %T (mín. 5 pases / 2 tiros): verde >= 85% / 60%, ámbar >= 70% / 40%, rojo por debajo.',
         XS.GLOSSARY_BODY,
         merges,
         sheetRows.length + 1
@@ -3683,7 +3801,7 @@
           const cells = [{ v: it.label, s: lblS }];
           for (let k = 1; k <= nameSpanEnd; k += 1) cells.push({ v: '', s: lblS });
           cells.push(
-            { v: global.FutsalTimer.formatElapsedClock(it.sec * 1000), s: z ? XS.ZEBRA_PLAYER_BOLD : XS.CELL_NUM },
+            { v: global.FutsalTimer.formatElapsedClock(it.sec * 1000), s: numS },
             { v: it.gf, s: numS },
             { v: it.ga, s: numS },
             { v: it.pm, s: pmS }
@@ -3731,7 +3849,14 @@
     const localH2 = isAwayXls ? team.goalsAgainstH2 : team.goalsForH2;
     const awayH1 = isAwayXls ? team.goalsForH1 : team.goalsAgainstH1;
     const awayH2 = isAwayXls ? team.goalsForH2 : team.goalsAgainstH2;
-    const resultBadgeStyle = resultText === 'VICTORIA' ? XS.EVT_GREEN : resultText === 'DERROTA' ? XS.EVT_RED : XS.EVT_BLUE;
+    const resultBadgeStyle =
+      resultText === 'VICTORIA'
+        ? XS.EVT_GREEN
+        : resultText === 'DERROTA'
+        ? XS.EVT_RED
+        : resultText === 'PENDIENTE'
+        ? XS.CELL_NUM
+        : XS.EVT_BLUE;
     const scorersText = excelGoalScorers.length ? excelGoalScorers.join('   |   ') : 'Sin goles anotados';
     const scorersRowHeight = Math.max(26, Math.ceil(scorersText.length / 76) * 16 + 10);
     const notesText = String(match.notes || '').trim();
@@ -3781,17 +3906,19 @@
       }
     ];
 
+    const orientExcelRow = (label, usVal, oppVal, isBold) =>
+      isAwayXls ? [label, oppVal, usVal, isBold] : [label, usVal, oppVal, isBold];
     const compRows = [
-      ['Goles totales', team.goalsFor, team.goalsAgainst, true],
-      ['Goles 1.ª Parte', team.goalsForH1, team.goalsAgainstH1, false],
-      ['Goles 2.ª Parte', team.goalsForH2, team.goalsAgainstH2, false],
-      ['Tiros a puerta*', team.shotsOn, team.saves + team.goalsAgainst, false],
-      ['Córners', team.cornersFor, team.cornersAgainst, false],
-      ['Faltas 1.ª Parte', team.foulsAgainstH1, team.foulsForH1, false],
-      ['Faltas 2.ª Parte', team.foulsAgainstH2, team.foulsForH2, false],
-      ['Faltas totales', ourFoulsTot, oppFoulsTot, true],
+      orientExcelRow('Goles totales', team.goalsFor, team.goalsAgainst, true),
+      orientExcelRow('Goles 1.ª Parte', team.goalsForH1, team.goalsAgainstH1, false),
+      orientExcelRow('Goles 2.ª Parte', team.goalsForH2, team.goalsAgainstH2, false),
+      orientExcelRow('Tiros a puerta*', team.shotsOn, team.saves + team.goalsAgainst, false),
+      orientExcelRow('Córners', team.cornersFor, team.cornersAgainst, false),
+      orientExcelRow('Faltas 1.ª Parte', team.foulsAgainstH1, team.foulsForH1, false),
+      orientExcelRow('Faltas 2.ª Parte', team.foulsAgainstH2, team.foulsForH2, false),
+      orientExcelRow('Faltas totales', ourFoulsTot, oppFoulsTot, true),
       ...(possession && possession.totalMs > 0
-        ? [['Posesión estimada (%)', `${possession.usPct}%`, `${possession.oppPct}%`, false]]
+        ? [orientExcelRow('Posesión estimada (%)', `${possession.usPct}%`, `${possession.oppPct}%`, false)]
         : [])
     ];
 
@@ -3815,8 +3942,8 @@
       kpis: matchKpis,
       comparison: {
         title: 'NOSOTROS VS RIVAL',
-        leftLabel: settings.teamName || 'Nuestro Equipo',
-        rightLabel: match.opponentName || 'Rival',
+        leftLabel: localName,
+        rightLabel: awayName,
         rows: compRows,
         footnote: '* Tiros a puerta del rival = paradas de nuestro portero + goles encajados.'
       },
@@ -3942,7 +4069,7 @@
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
 
   function getReportModalIconSvg(kind) {
@@ -4022,16 +4149,26 @@
     if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
     if (pdfBtn) {
       pdfBtn.addEventListener('click', () => {
-        opts.onPdf();
-        closeModal();
-        showToast(opts.pdfToast);
+        try {
+          opts.onPdf();
+          closeModal();
+          showToast(opts.pdfToast);
+        } catch (err) {
+          console.error('[Report] Error exportando PDF:', err);
+          showToast('No se pudo generar el informe PDF', 'error');
+        }
       });
     }
     if (excelBtn) {
       excelBtn.addEventListener('click', () => {
-        opts.onExcel();
-        closeModal();
-        showToast(opts.excelToast);
+        try {
+          opts.onExcel();
+          closeModal();
+          showToast(opts.excelToast);
+        } catch (err) {
+          console.error('[Report] Error exportando Excel:', err);
+          showToast('No se pudo generar el archivo Excel', 'error');
+        }
       });
     }
   }
@@ -4105,10 +4242,8 @@
     let draws = 0;
     let losses = 0;
     (matches || []).forEach((m) => {
+      if (!isPlayedMatchReport(m)) return;
       const live = m.liveState || {};
-      const hasScore = (live.teamScore || 0) > 0 || (live.opponentScore || 0) > 0;
-      const isPlayed = m.status === 'finished' || m.status !== 'pre' || hasScore;
-      if (!isPlayed) return;
       played += 1;
       const gf = live.teamScore || 0;
       const ga = live.opponentScore || 0;
@@ -4182,10 +4317,14 @@
     pdf.rect(M, 13, 38, 38, GOLD_BOX, GOLD_BORDER, 1.0);
     pdf.drawKit(M + 19, 32, settings.shirtColor, settings.shortsColor);
 
+    const hasBaseline =
+      global.FutsalState && typeof global.FutsalState.hasSeasonBaseline === 'function'
+        ? global.FutsalState.hasSeasonBaseline()
+        : false;
     pdf.text('FUTSAL LIVE · INFORME DE TEMPORADA', M + 48, 22, 8.2, true, '0.66 0.72 0.80');
     pdf.text(teamName, M + 48, 39, 14, true, GOLD_TEXT, 'left', 420);
     pdf.text(
-      `${record.played} ${record.played === 1 ? 'partido disputado' : 'partidos disputados'}  ·  Generado ${formatDisplayDate(new Date().toISOString().slice(0, 10))}`,
+      `${record.played} ${record.played === 1 ? 'partido disputado' : 'partidos disputados'}${hasBaseline ? ' (incluye datos previos)' : ''}  ·  Generado ${formatDisplayDate(new Date().toISOString().slice(0, 10))}`,
       M + 48,
       54,
       8.5,
@@ -4286,9 +4425,10 @@
     const rightColX = M + 398;
     const rightColW = CW - 398;
 
+    const efGaSeason = typeof team.liveGoalsAgainst === 'number' ? team.liveGoalsAgainst : team.goalsAgainst;
     const compRows = [
       { label: 'Goles', l: team.goalsFor, r: team.goalsAgainst, fmt: (v) => String(v) },
-      { label: 'Tiros a puerta*', l: team.shotsOn, r: team.saves + team.goalsAgainst, fmt: (v) => String(v) },
+      { label: 'Tiros a puerta*', l: team.shotsOn, r: team.saves + efGaSeason, fmt: (v) => String(v) },
       { label: 'Córners', l: team.cornersFor, r: team.cornersAgainst, fmt: (v) => String(v) },
       {
         label: 'Faltas cometidas',
@@ -4308,7 +4448,7 @@
       leftColor: usRgb,
       rightColor: OPP_SLATE,
       rows: compRows,
-      footnote: '* Tiros a puerta de los rivales = paradas de nuestros porteros + goles encajados.'
+      footnote: '* Tiros a puerta de los rivales = paradas de nuestros porteros + goles encajados en partidos registrados en la app.'
     });
 
     // Tabla Local vs Visitante debajo de Nosotros vs Rivales
@@ -4431,7 +4571,7 @@
     );
 
     // Historial de partidos (debajo si cabe cómodo, si no en Página 4)
-    const matchList = matches || [];
+    const matchList = sortMatchesChronologicalReport(matches || []);
     const matchRowH = 15;
     const neededMatchBlockH = 14 + 16 + Math.max(1, matchList.length) * matchRowH + 16;
     if (y + 16 + neededMatchBlockH <= pdf.H - 28) {
@@ -4589,10 +4729,12 @@
       posSub = `1.ª ${h1Str} · 2.ª ${h2Str}`;
     }
 
+    const hasBaseline =
+      global.FutsalState && typeof global.FutsalState.hasSeasonBaseline === 'function'
+        ? global.FutsalState.hasSeasonBaseline()
+        : false;
     const gfAvg1 = record.played > 0 ? (team.goalsFor / record.played).toFixed(1) : '0.0';
     const gaAvg1 = record.played > 0 ? (team.goalsAgainst / record.played).toFixed(1) : '0.0';
-    const gfAvg2 = record.played > 0 ? (team.goalsFor / record.played).toFixed(2) : '0.00';
-    const gaAvg2 = record.played > 0 ? (team.goalsAgainst / record.played).toFixed(2) : '0.00';
     const diffStr = goalDiff > 0 ? `+${goalDiff}` : String(goalDiff);
 
     const seasonKpis = [
@@ -4624,11 +4766,12 @@
       }
     ];
 
+    const efGaSeasonXls = typeof team.liveGoalsAgainst === 'number' ? team.liveGoalsAgainst : team.goalsAgainst;
     const compRows = [
       ['Goles totales', team.goalsFor, team.goalsAgainst, true],
       ['Goles 1.ª Parte', team.goalsForH1, team.goalsAgainstH1, false],
       ['Goles 2.ª Parte', team.goalsForH2, team.goalsAgainstH2, false],
-      ['Tiros a puerta*', team.shotsOn, team.saves + team.goalsAgainst, false],
+      ['Tiros a puerta*', team.shotsOn, team.saves + efGaSeasonXls, false],
       ['Córners', team.cornersFor, team.cornersAgainst, false],
       ['Faltas 1.ª Parte', team.foulsAgainstH1, team.foulsForH1, false],
       ['Faltas 2.ª Parte', team.foulsAgainstH2, team.foulsForH2, false],
@@ -4640,7 +4783,7 @@
     const sheet1 = buildExcelSummarySheet({
       isSeason: true,
       bannerTitle: 'FUTSAL LIVE · INFORME DE TEMPORADA',
-      subtitle: `${teamName}  ·  ${record.played} ${record.played === 1 ? 'partido disputado' : 'partidos disputados'}  ·  ${record.wins}V · ${record.draws}E · ${record.losses}D  ·  Generado ${formatDisplayDate(new Date().toISOString().slice(0, 10))}`,
+      subtitle: `${teamName}  ·  ${record.played} ${record.played === 1 ? 'partido disputado' : 'partidos disputados'}${hasBaseline ? ' (incluye datos previos)' : ''}  ·  ${record.wins}V · ${record.draws}E · ${record.losses}D  ·  Generado ${formatDisplayDate(new Date().toISOString().slice(0, 10))}`,
       seasonHero: {
         teamName,
         wins: record.wins,
@@ -4692,7 +4835,7 @@
       { h: 34, cells: [{ v: `HISTORIAL DE PARTIDOS  ·  ${teamName}`, s: XS.SEASON_BANNER }, ...Array(7).fill({ v: '', s: XS.SEASON_BANNER })] },
       { h: 28, cells: ['Jornada', 'Fecha', 'Condición', 'Rival', 'Estado', 'GF', 'GC', 'Resultado'].map((h) => ({ v: h, s: XS.TH })) }
     ];
-    const matchList = matches || [];
+    const matchList = sortMatchesChronologicalReport(matches || []);
     if (matchList.length === 0) {
       matchMerges.push('A3:H3');
       matchRows.push({
@@ -4730,7 +4873,7 @@
     const winPct = record.played > 0 ? pctNum(record.wins, record.played) : 0;
     const summaryText =
       record.played > 0
-        ? `Resumen global (${record.played} PJ): ${winPct}% victorias · Media ${gfAvg2} GF/partido · ${gaAvg2} GC/partido · Diferencia total ${diffStr}.`
+        ? `Resumen global (${record.played} PJ): ${winPct}% victorias · Media ${gfAvg1} GF/partido · ${gaAvg1} GC/partido · Diferencia total ${diffStr}.`
         : 'Resumen global: sin partidos disputados todavía.';
     matchRows.push({ h: 10, cells: Array(8).fill({ v: '', s: XS.SPACER }) });
     matchRows.push(makeExcelMergedRow(8, 24, summaryText, XS.NOTE_BOX, matchMerges, matchRows.length + 1));

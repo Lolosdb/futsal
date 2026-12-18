@@ -10,12 +10,29 @@
     }
   }
 
-  function closeLiveNav() {
+  let navHistoryPushed = false;
+  let ignoreNextNavPopstate = false;
+
+  function closeLiveNav(fromPopstate) {
     const shell = document.querySelector('.app-shell');
+    const wasOpen = shell ? shell.classList.contains('nav-open') : false;
     if (shell) {
       shell.classList.remove('nav-open');
     }
     syncMenuTriggerAria(false);
+    if (!fromPopstate && wasOpen && navHistoryPushed) {
+      navHistoryPushed = false;
+      try {
+        if (history.state && history.state.futsalOverlay === 'nav') {
+          ignoreNextNavPopstate = true;
+          history.back();
+        }
+      } catch (_err) {
+        ignoreNextNavPopstate = false;
+      }
+    } else if (fromPopstate) {
+      navHistoryPushed = false;
+    }
   }
 
   function openLiveNav() {
@@ -24,7 +41,8 @@
     const wasOpen = shell.classList.contains('nav-open');
     shell.classList.add('nav-open');
     syncMenuTriggerAria(true);
-    if (!wasOpen && typeof pushOverlayHistoryState === 'function') {
+    if (!wasOpen && !navHistoryPushed && typeof pushOverlayHistoryState === 'function') {
+      navHistoryPushed = true;
       pushOverlayHistoryState('nav');
     }
   }
@@ -33,21 +51,26 @@
     const shell = document.querySelector('.app-shell');
     if (!shell || !shell.classList.contains('live-immersive')) return;
     const willOpen = !shell.classList.contains('nav-open');
-    shell.classList.toggle('nav-open', willOpen);
-    syncMenuTriggerAria(willOpen);
-    if (willOpen && typeof pushOverlayHistoryState === 'function') {
-      pushOverlayHistoryState('nav');
+    if (willOpen) {
+      openLiveNav();
+    } else {
+      closeLiveNav(false);
     }
   }
 
   let pushOverlayHistoryState = null;
 
   function syncLivePassesToggle() {
-    const btn = document.getElementById('btn-live-passes-toggle');
-    if (!btn) return;
     const activeView = global.FutsalState.state.activeView;
     const activeMatch = global.FutsalState.getActiveMatch();
-    const canToggle = activeView === 'live' && Boolean(activeMatch) && activeMatch.status !== 'finished';
+    const showLiveShortcuts = activeView === 'live' && Boolean(activeMatch);
+    ['btn-live-summary', 'btn-live-timeline'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('is-visible', showLiveShortcuts);
+    });
+    const btn = document.getElementById('btn-live-passes-toggle');
+    if (!btn) return;
+    const canToggle = showLiveShortcuts && activeMatch.status !== 'finished';
     btn.classList.toggle('is-visible', canToggle);
     if (!canToggle) return;
     const enabled = global.FutsalState.isTrackPassesEnabled(activeMatch);
@@ -408,6 +431,7 @@
       reason === 'live' ||
       reason === 'possession' ||
       reason === 'pin_select' ||
+      reason === 'sub_select' ||
       reason === 'event_light' ||
       reason === 'halftime_timer';
     if (activeView === 'live' && isFastLiveReason) {
@@ -603,17 +627,19 @@
           message: `Se reemplazarán los datos actuales por "${file.name}" (${matchCount} partidos y ${playerCount} jugadores).`,
           confirmText: 'Sí, restaurar',
           confirmClass: 'btn-primary',
+          lockBackdrop: true,
           onConfirm: async () => {
             try {
               await global.FutsalDB.importAll(data);
               localStorage.removeItem('futsal_active_match_id');
+              localStorage.setItem('futsal_skip_sample_seed', '1');
               if (global.FutsalUIMatches && typeof global.FutsalUIMatches.openListView === 'function') {
                 global.FutsalUIMatches.openListView();
               }
               if (global.FutsalUISquad && typeof global.FutsalUISquad.openListView === 'function') {
                 global.FutsalUISquad.openListView();
               }
-              await global.FutsalState.init();
+              await global.FutsalState.init({ skipSeed: true });
               showToast('Copia restaurada correctamente');
             } catch (importErr) {
               showToast('Error al importar JSON: ' + importErr.message);
@@ -674,6 +700,30 @@
       });
     });
 
+    const liveSummaryBtn = document.getElementById('btn-live-summary');
+    if (liveSummaryBtn) {
+      liveSummaryBtn.addEventListener('click', () => {
+        const m = global.FutsalState.getActiveMatch();
+        if (!m) return;
+        closeLiveNav();
+        if (global.FutsalUIStats && typeof global.FutsalUIStats.openMatchStats === 'function') {
+          global.FutsalUIStats.openMatchStats(m.id, 'live');
+        }
+      });
+    }
+
+    const liveTimelineBtn = document.getElementById('btn-live-timeline');
+    if (liveTimelineBtn) {
+      liveTimelineBtn.addEventListener('click', () => {
+        const m = global.FutsalState.getActiveMatch();
+        if (!m) return;
+        closeLiveNav();
+        if (global.FutsalUITimeline && typeof global.FutsalUITimeline.openMatchTimeline === 'function') {
+          global.FutsalUITimeline.openMatchTimeline(m.id, 'live');
+        }
+      });
+    }
+
     const passesToggleBtn = document.getElementById('btn-live-passes-toggle');
     if (passesToggleBtn) {
       passesToggleBtn.addEventListener('click', async () => {
@@ -708,17 +758,26 @@
     const navBackdrop = document.getElementById('live-nav-backdrop');
     if (navBackdrop) navBackdrop.addEventListener('click', closeLiveNav);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeLiveNav();
+      if (e.key === 'Escape') {
+        closeLiveNav();
+        const modalBd = document.getElementById('modal-backdrop');
+        if (modalBd && modalBd.classList.contains('open') && modalBd.dataset.locked !== '1') {
+          global.FutsalUIKit.closeModal();
+        }
+      }
     });
 
     window.addEventListener('online', updateOfflineStatus);
     window.addEventListener('offline', updateOfflineStatus);
 
-    // Cerrar modal tocando fuera del cuadro
     const backdrop = document.getElementById('modal-backdrop');
     if (backdrop) {
       backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) global.FutsalUIKit.closeModal();
+        if (e.target === backdrop && backdrop.dataset.locked !== '1') {
+          exitModalOpen = false;
+          global.FutsalUIKit.closeModal();
+          armBackExitGuard(true);
+        }
       });
     }
 
@@ -780,7 +839,7 @@
           <button type="button" class="btn btn-danger-soft" id="btn-exit-confirm">Sí, salir</button>
           <button type="button" class="btn btn-primary" id="btn-exit-stay">Seguir en la app</button>
         </div>
-      `);
+      `, { lockBackdrop: true });
 
       const stayBtn = document.getElementById('btn-exit-stay');
       const confirmBtn = document.getElementById('btn-exit-confirm');
@@ -807,15 +866,6 @@
       }
     }
 
-    if (backdrop) {
-      backdrop.addEventListener('click', (e) => {
-        if (e.target === backdrop) {
-          exitModalOpen = false;
-          armBackExitGuard(true);
-        }
-      });
-    }
-
     armBackExitGuard(false);
     document.addEventListener(
       'pointerdown',
@@ -828,11 +878,15 @@
     window.addEventListener('popstate', () => {
       if (allowAppExit) return;
       if (guardDepth > 0) guardDepth -= 1;
+      if (ignoreNextNavPopstate) {
+        ignoreNextNavPopstate = false;
+        return;
+      }
 
       // 1. Si el menú desplegable está abierto, Atrás solo lo cierra (manteniendo el centinela previo intacto)
       const shell = document.querySelector('.app-shell');
       if (shell && shell.classList.contains('live-immersive') && shell.classList.contains('nav-open')) {
-        closeLiveNav();
+        closeLiveNav(true);
         return;
       }
 
@@ -844,7 +898,15 @@
         return;
       }
 
-      // 3. Si está abierto el selector rápido de jugadores en directo, Atrás lo cierra
+      // 3. Si está abierto el overlay de Descanso, Atrás lo minimiza sin salir de la app
+      const halftimeOverlay = document.getElementById('halftime-overlay');
+      if (halftimeOverlay && halftimeOverlay.classList.contains('open')) {
+        global.FutsalState.closeHalftimeOverlay(false);
+        armBackExitGuard(false);
+        return;
+      }
+
+      // 4. Si está abierto el selector rápido de jugadores en directo, Atrás lo cierra
       const pickerOverlay = document.getElementById('actions-picker-overlay');
       if (pickerOverlay && pickerOverlay.classList.contains('open')) {
         pickerOverlay.classList.remove('open');
