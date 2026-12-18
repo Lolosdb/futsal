@@ -1975,6 +1975,8 @@
 
     const totalInit = sessionHistory.length;
     const lastInitId = totalInit > 0 ? sessionHistory[totalInit - 1] : null;
+    const lastInitPlayer = lastInitId ? getPlayerById(lastInitId) : null;
+    const lastInitText = lastInitPlayer ? `#${lastInitPlayer.number} ${lastInitPlayer.name}` : 'Sin pases';
 
     overlay.innerHTML = `
       <div class="picker-sheet burst-sheet">
@@ -1984,7 +1986,6 @@
             <span class="burst-count-pill" id="burst-total-pill">${totalInit}</span>
           </div>
           <div style="display:flex; align-items:center; gap:6px;">
-            <button type="button" class="btn btn-picker-action" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${totalInit === 0 ? 'disabled' : ''}>${getActionIconSvg('undo')}</button>
             <button type="button" class="btn btn-picker-action btn-success" id="picker-cancel-btn">Listo</button>
           </div>
         </div>
@@ -2007,13 +2008,23 @@
         <div class="burst-finish-wrap">
           <div class="burst-finish-label">Fin de jugada (cierra cadena):</div>
           <div class="burst-finish-bar">
+            <!-- Fila 1: Último pase | Falta a favor | Pase fallado -->
+            <div class="burst-last-pass-card ${lastInitPlayer ? '' : 'is-empty'}" id="burst-last-pass-card" aria-live="polite">
+              <span class="burst-last-pass-label">Último pase</span>
+              <span class="burst-last-pass-value" id="burst-last-pass-value">${escapeHtml(lastInitText)}</span>
+            </div>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="foul_for">${getActionIconSvg('foul_for')}<span>Falta a favor</span></button>
             <button type="button" class="burst-end-btn end-neg" data-burst-end="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
+
+            <!-- Fila 2: Deshacer | Córner a favor | Pérdida -->
+            <button type="button" class="burst-end-btn end-undo" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${totalInit === 0 ? 'disabled' : ''}>${getActionIconSvg('undo')}<span>Deshacer</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="corner_for">${getActionIconSvg('corner_for')}<span>Córner a favor</span></button>
             <button type="button" class="burst-end-btn end-neg" data-burst-end="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
-            <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
+
+            <!-- Fila 3: GOL | Tiro a puerta | Tiro fuera -->
             <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
             <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
-            <button type="button" class="burst-end-btn end-pos" data-burst-end="foul_for">${getActionIconSvg('foul_for')}<span>Falta a favor</span></button>
-            <button type="button" class="burst-end-btn end-pos" data-burst-end="corner_for">${getActionIconSvg('corner_for')}<span>Córner a favor</span></button>
+            <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
           </div>
         </div>
       </div>
@@ -2072,10 +2083,17 @@
     function updateBurstSheetDom() {
       const total = sessionHistory.length;
       const lastPasserId = total > 0 ? sessionHistory[total - 1] : null;
+      const lastPasser = lastPasserId ? getPlayerById(lastPasserId) : null;
       const totalPill = overlay.querySelector('#burst-total-pill');
       if (totalPill) totalPill.textContent = String(total);
       const undoEl = overlay.querySelector('#burst-undo-btn');
       if (undoEl) undoEl.disabled = total === 0;
+      const lastCard = overlay.querySelector('#burst-last-pass-card');
+      const lastValue = overlay.querySelector('#burst-last-pass-value');
+      if (lastCard && lastValue) {
+        lastCard.classList.toggle('is-empty', !lastPasser);
+        lastValue.textContent = lastPasser ? `#${lastPasser.number} ${lastPasser.name}` : 'Sin pases';
+      }
 
       overlay.querySelectorAll('[data-burst-pick]').forEach((btn) => {
         const pId = btn.dataset.burstPick;

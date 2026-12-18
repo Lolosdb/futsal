@@ -2180,7 +2180,6 @@
 
 .burst-end-btn.end-goal {
   --end-bevel-color: #14532D;
-  grid-column: span 2;
   background: #16A34A;
   border-color: #15803D;
   color: #FFFFFF;
@@ -2191,6 +2190,68 @@
 .burst-end-btn.end-goal svg {
   width: 22px;
   height: 22px;
+}
+
+.burst-last-pass-card {
+  min-height: 62px;
+  border-radius: 12px;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, #0F172A 0%, #1E293B 100%);
+  border: 1.5px solid #334155;
+  color: #F8FAFC;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  min-width: 0;
+  overflow: hidden;
+  box-shadow: 0 3px 0 #020617, 0 4px 10px rgba(15, 23, 42, 0.14);
+}
+
+.burst-last-pass-card.is-empty {
+  background: #F8FAFC;
+  border-color: #CBD5E1;
+  color: var(--text-muted);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.burst-last-pass-label {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94A3B8;
+  line-height: 1.1;
+}
+
+.burst-last-pass-card.is-empty .burst-last-pass-label {
+  color: var(--text-muted);
+}
+
+.burst-last-pass-value {
+  font-size: 0.84rem;
+  font-weight: 800;
+  line-height: 1.2;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.burst-end-btn.end-undo {
+  --end-bevel-color: #94A3B8;
+  background: #F1F5F9;
+  border-color: #CBD5E1;
+  color: #1E293B;
+}
+
+.burst-end-btn.end-undo:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
 }
 
 @media (max-width: 540px) {
@@ -2214,6 +2275,20 @@
   .burst-end-btn.end-goal {
     font-size: 0.98rem;
     gap: 6px;
+  }
+
+  .burst-last-pass-card {
+    min-height: 54px;
+    padding: 5px 6px;
+    border-radius: 10px;
+  }
+
+  .burst-last-pass-label {
+    font-size: 0.58rem;
+  }
+
+  .burst-last-pass-value {
+    font-size: 0.74rem;
   }
 }
 
@@ -4935,6 +5010,20 @@ table.timeline-table td.col-actions .btn-sm {
 
   .burst-end-btn.end-goal {
     font-size: 0.88rem;
+  }
+
+  .burst-last-pass-card {
+    min-height: 40px;
+    padding: 4px 6px;
+    border-radius: 9px;
+  }
+
+  .burst-last-pass-label {
+    font-size: 0.56rem;
+  }
+
+  .burst-last-pass-value {
+    font-size: 0.74rem;
   }
 
   .fin-actions-grid {
