@@ -2003,97 +2003,30 @@
             .join('')}
         </div>
 
-        <div class="burst-quick-last-bar ${lastInitId ? '' : 'hidden'}" id="burst-quick-last-bar"></div>
-
         <div class="burst-finish-wrap">
           <div class="burst-finish-label">Fin de jugada (cierra cadena):</div>
           <div class="burst-finish-bar">
-            <!-- Fila 1: Último pase | Falta a favor | Pase fallado -->
+            <!-- Fila 1: Último pase | Falta favor | Pase fallado -->
             <div class="burst-last-pass-card ${lastInitPlayer ? '' : 'is-empty'}" id="burst-last-pass-card" aria-live="polite">
               <span class="burst-last-pass-label">Último pase</span>
               <span class="burst-last-pass-value" id="burst-last-pass-value">${escapeHtml(lastInitText)}</span>
             </div>
-            <button type="button" class="burst-end-btn end-pos" data-burst-end="foul_for">${getActionIconSvg('foul_for')}<span>Falta a favor</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="foul_for">${getActionIconSvg('foul_for')}<span>Falta favor</span></button>
             <button type="button" class="burst-end-btn end-neg" data-burst-end="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
 
-            <!-- Fila 2: Deshacer | Córner a favor | Pérdida -->
+            <!-- Fila 2: Deshacer | Córner favor | Pérdida -->
             <button type="button" class="burst-end-btn end-undo" id="burst-undo-btn" title="Deshacer último pase de la cadena" ${totalInit === 0 ? 'disabled' : ''}>${getActionIconSvg('undo')}<span>Deshacer</span></button>
-            <button type="button" class="burst-end-btn end-pos" data-burst-end="corner_for">${getActionIconSvg('corner_for')}<span>Córner a favor</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="corner_for">${getActionIconSvg('corner_for')}<span>Córner favor</span></button>
             <button type="button" class="burst-end-btn end-neg" data-burst-end="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
 
-            <!-- Fila 3: GOL | Tiro a puerta | Tiro fuera -->
+            <!-- Fila 3: GOL | Tiro puerta | Tiro fuera -->
             <button type="button" class="burst-end-btn end-goal" data-burst-end="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
-            <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
+            <button type="button" class="burst-end-btn end-pos" data-burst-end="shot_on">${getActionIconSvg('shot_on')}<span>Tiro puerta</span></button>
             <button type="button" class="burst-end-btn end-neg" data-burst-end="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
           </div>
         </div>
       </div>
     `;
-
-    function renderQuickLastBar() {
-      const quickBar = overlay.querySelector('#burst-quick-last-bar');
-      if (!quickBar) return;
-      const lastId = sessionHistory.length > 0 ? sessionHistory[sessionHistory.length - 1] : null;
-      const lastPlayer = lastId ? getPlayerById(lastId) : null;
-      if (!lastPlayer) {
-        quickBar.classList.add('hidden');
-        quickBar.innerHTML = '';
-        return;
-      }
-      quickBar.classList.remove('hidden');
-      quickBar.innerHTML = `
-        <div class="burst-quick-player">
-          <span class="burst-quick-dorsal">${escapeHtml(String(lastPlayer.number))}</span>
-          <span class="burst-quick-name">${escapeHtml(lastPlayer.name)}</span>
-        </div>
-        <div class="burst-quick-actions">
-          <button type="button" class="burst-end-btn end-goal burst-quick-btn" data-burst-quick="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
-          <button type="button" class="burst-end-btn end-pos burst-quick-btn" data-burst-quick="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
-          <button type="button" class="burst-end-btn end-neg burst-quick-btn" data-burst-quick="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
-          <button type="button" class="burst-end-btn end-warn burst-quick-btn" data-burst-quick="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
-          <button type="button" class="burst-end-btn end-neg burst-quick-btn" data-burst-quick="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
-        </div>
-      `;
-      quickBar.querySelectorAll('[data-burst-quick]').forEach((qBtn) => {
-        qBtn.addEventListener('click', async () => {
-          if (qBtn.disabled) return;
-          qBtn.disabled = true;
-          const act = qBtn.dataset.burstQuick;
-          const prevPasserId = sessionHistory.length > 1 ? sessionHistory[sessionHistory.length - 2] : null;
-          global.FutsalUIKit.vibrateTap(18);
-          if (act === 'goal') {
-            openInZoneAssistPicker(container, match, lastPlayer, prevPasserId, () =>
-              openBurstPassPicker(container, match, { history: sessionHistory.slice(), counts: Object.assign({}, countsByPlayer) })
-            );
-            return;
-          }
-          if (act === 'pass_fail') {
-            await recordQuickCounter('passesFail', lastPlayer.id, `Pase fallado (${lastPlayer.number})`);
-            closeInZonePicker(container);
-            showToast(`Pase fallado (${lastPlayer.number})`);
-            return;
-          }
-          if (act === 'turnover') {
-            await recordQuickCounter('turnovers', lastPlayer.id, `Pérdida (${lastPlayer.number})`);
-            closeInZonePicker(container);
-            showToast(`Pérdida (${lastPlayer.number})`);
-            return;
-          }
-          const shotLabels = {
-            shot_on: 'TIRO A PUERTA',
-            shot_off: 'TIRO FUERA'
-          };
-          const shotLabel = shotLabels[act] || act;
-          await recordEvent({
-            type: act,
-            playerId: lastPlayer.id,
-            label: `${shotLabel} (${lastPlayer.number})`
-          });
-          closeInZonePicker(container);
-          showToast(`${shotLabel} · ${lastPlayer.number} ${lastPlayer.name}`);
-        });
-      });
-    }
 
     function updateBurstSheetDom() {
       const total = sessionHistory.length;
@@ -2126,10 +2059,7 @@
           badge.remove();
         }
       });
-      renderQuickLastBar();
     }
-
-    renderQuickLastBar();
 
     overlay.querySelector('#picker-cancel-btn').addEventListener('click', () => {
       closeInZonePicker(container);
