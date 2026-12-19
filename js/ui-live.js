@@ -2042,11 +2042,17 @@
       }
       quickBar.classList.remove('hidden');
       quickBar.innerHTML = `
-        <span class="burst-quick-label">Último (#${lastPlayer.number}):</span>
-        <button type="button" class="burst-quick-btn is-neg" data-burst-quick="pass_fail">Falló</button>
-        <button type="button" class="burst-quick-btn is-neg" data-burst-quick="turnover">Perdió</button>
-        <button type="button" class="burst-quick-btn is-pos" data-burst-quick="shot_on">Tiro Pta</button>
-        <button type="button" class="burst-quick-btn is-goal" data-burst-quick="goal">⚽ GOL</button>
+        <div class="burst-quick-player">
+          <span class="burst-quick-dorsal">${escapeHtml(String(lastPlayer.number))}</span>
+          <span class="burst-quick-name">${escapeHtml(lastPlayer.name)}</span>
+        </div>
+        <div class="burst-quick-actions">
+          <button type="button" class="burst-end-btn end-goal burst-quick-btn" data-burst-quick="goal">${getActionIconSvg('goal')}<span>GOL</span></button>
+          <button type="button" class="burst-end-btn end-pos burst-quick-btn" data-burst-quick="shot_on">${getActionIconSvg('shot_on')}<span>Tiro a puerta</span></button>
+          <button type="button" class="burst-end-btn end-neg burst-quick-btn" data-burst-quick="shot_off">${getActionIconSvg('shot_off')}<span>Tiro fuera</span></button>
+          <button type="button" class="burst-end-btn end-warn burst-quick-btn" data-burst-quick="turnover">${getActionIconSvg('turnover')}<span>Pérdida</span></button>
+          <button type="button" class="burst-end-btn end-neg burst-quick-btn" data-burst-quick="pass_fail">${getActionIconSvg('pass_fail')}<span>Pase fallado</span></button>
+        </div>
       `;
       quickBar.querySelectorAll('[data-burst-quick]').forEach((qBtn) => {
         qBtn.addEventListener('click', async () => {
@@ -2055,27 +2061,36 @@
           const act = qBtn.dataset.burstQuick;
           const prevPasserId = sessionHistory.length > 1 ? sessionHistory[sessionHistory.length - 2] : null;
           global.FutsalUIKit.vibrateTap(18);
+          if (act === 'goal') {
+            openInZoneAssistPicker(container, match, lastPlayer, prevPasserId, () =>
+              openBurstPassPicker(container, match, { history: sessionHistory.slice(), counts: Object.assign({}, countsByPlayer) })
+            );
+            return;
+          }
           if (act === 'pass_fail') {
             await recordQuickCounter('passesFail', lastPlayer.id, `Pase fallado (${lastPlayer.number})`);
             closeInZonePicker(container);
             showToast(`Pase fallado (${lastPlayer.number})`);
-          } else if (act === 'turnover') {
+            return;
+          }
+          if (act === 'turnover') {
             await recordQuickCounter('turnovers', lastPlayer.id, `Pérdida (${lastPlayer.number})`);
             closeInZonePicker(container);
             showToast(`Pérdida (${lastPlayer.number})`);
-          } else if (act === 'shot_on') {
-            await recordEvent({
-              type: 'shot_on',
-              playerId: lastPlayer.id,
-              label: `TIRO A PUERTA (${lastPlayer.number})`
-            });
-            closeInZonePicker(container);
-            showToast(`TIRO A PUERTA · ${lastPlayer.number} ${lastPlayer.name}`);
-          } else if (act === 'goal') {
-            openInZoneAssistPicker(container, match, lastPlayer, prevPasserId, () =>
-              openBurstPassPicker(container, match, { history: sessionHistory.slice(), counts: Object.assign({}, countsByPlayer) })
-            );
+            return;
           }
+          const shotLabels = {
+            shot_on: 'TIRO A PUERTA',
+            shot_off: 'TIRO FUERA'
+          };
+          const shotLabel = shotLabels[act] || act;
+          await recordEvent({
+            type: act,
+            playerId: lastPlayer.id,
+            label: `${shotLabel} (${lastPlayer.number})`
+          });
+          closeInZonePicker(container);
+          showToast(`${shotLabel} · ${lastPlayer.number} ${lastPlayer.name}`);
         });
       });
     }

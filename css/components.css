@@ -2018,7 +2018,7 @@
 
 /* Modo Cadena de Pases */
 .picker-sheet.burst-sheet {
-  width: min(94vw, 520px);
+  width: min(94vw, 560px);
   padding: 14px;
   gap: 10px;
 }
@@ -2171,7 +2171,8 @@
   color: #991B1B;
 }
 
-.burst-end-btn[data-burst-end="turnover"] {
+.burst-end-btn[data-burst-end="turnover"],
+.burst-end-btn.end-warn {
   --end-bevel-color: #FDE68A;
   background: #FFFBEB;
   border-color: #FCD34D;
@@ -11055,54 +11056,225 @@ table.timeline-table td.col-actions .btn-sm {
 
 .burst-quick-last-bar {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
-  padding: 7px 9px;
-  margin-top: 6px;
-  border-radius: 10px;
+  padding: 7px 10px;
+  margin-top: 0;
+  border-radius: 12px;
   background: #F8FAFC;
   border: 1px solid #CBD5E1;
 }
 
-.burst-quick-label {
-  font-size: 0.74rem;
-  font-weight: 900;
-  color: var(--text-secondary);
-  margin-right: 2px;
+.burst-quick-player {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.burst-quick-btn {
-  appearance: none;
-  border: 1px solid var(--border-default);
-  background: #FFFFFF;
-  color: var(--text-main);
-  border-radius: 8px;
-  padding: 6px 10px;
-  min-height: 36px;
-  font-family: inherit;
-  font-size: 0.78rem;
-  font-weight: 800;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.burst-quick-btn.is-neg {
-  background: #FEF2F2;
-  border-color: #FECACA;
-  color: #991B1B;
-}
-
-.burst-quick-btn.is-pos {
-  background: #EFF6FF;
-  border-color: #BFDBFE;
-  color: #1D4ED8;
-}
-
-.burst-quick-btn.is-goal {
-  background: #16A34A;
-  border-color: #15803D;
+.burst-quick-dorsal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: #0F172A;
   color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  font-weight: 900;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.burst-quick-name {
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #0F172A;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.burst-quick-actions {
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 6px;
+}
+
+.burst-quick-actions .burst-end-btn.burst-quick-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-size: 0.8rem;
+  gap: 5px;
+  border-radius: 10px;
+}
+
+.burst-quick-actions .burst-end-btn.burst-quick-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.burst-quick-actions .burst-end-btn.end-goal.burst-quick-btn {
+  font-size: 0.84rem;
+}
+
+.burst-quick-actions .burst-end-btn.end-goal.burst-quick-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Ajuste vertical en tablet horizontal y pantallas de altura media para que no se oculte el cierre de jugada */
+@media (max-height: 820px) and (min-height: 541px) {
+  .actions-picker-overlay {
+    padding: 10px;
+  }
+
+  .picker-sheet.burst-sheet {
+    max-height: calc(100dvh - 20px);
+    padding: 10px 12px;
+    gap: 6px;
+  }
+
+  .picker-sheet.burst-sheet .picker-header {
+    padding-bottom: 6px;
+  }
+
+  .picker-sheet.burst-sheet .picker-players-grid.court-2x2 {
+    gap: 6px;
+  }
+
+  .picker-sheet.burst-sheet .picker-players-grid.court-2x2 .picker-player-btn.is-gk {
+    min-height: 42px;
+    padding: 5px 10px;
+  }
+
+  .picker-sheet.burst-sheet .picker-players-grid.court-2x2 .picker-player-btn:not(.is-gk):not(.full-span) {
+    min-height: 64px;
+    padding: 5px 8px;
+    gap: 3px;
+  }
+
+  .picker-sheet.burst-sheet .picker-players-grid.court-2x2 .picker-player-btn:not(.is-gk):not(.full-span) .picker-dorsal {
+    width: 32px;
+    height: 32px;
+    font-size: 1rem;
+    border-radius: 8px;
+  }
+
+  .picker-sheet.burst-sheet .picker-players-grid.court-2x2 .picker-player-btn:not(.is-gk):not(.full-span) .picker-name {
+    font-size: clamp(0.98rem, 2.7vw, 1.14rem);
+  }
+
+  .burst-quick-last-bar {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+
+  .burst-quick-actions .burst-end-btn.burst-quick-btn {
+    min-height: 40px;
+    padding: 5px 7px;
+    font-size: 0.78rem;
+  }
+
+  .burst-quick-actions .burst-end-btn.end-goal.burst-quick-btn {
+    font-size: 0.82rem;
+  }
+
+  .burst-finish-wrap {
+    padding-top: 6px;
+    gap: 5px;
+  }
+
+  .burst-finish-bar {
+    gap: 6px;
+  }
+
+  .burst-end-btn,
+  .burst-last-pass-card {
+    min-height: 46px;
+    padding: 6px 8px;
+    border-radius: 10px;
+  }
+
+  .burst-end-btn.end-goal {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .burst-quick-last-bar {
+    padding: 6px 7px;
+    gap: 5px;
+  }
+
+  .burst-quick-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .burst-quick-actions .burst-end-btn.burst-quick-btn {
+    flex: 0 1 auto;
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: 0.76rem;
+    gap: 5px;
+  }
+
+  .burst-quick-actions .burst-end-btn.burst-quick-btn svg,
+  .burst-quick-actions .burst-end-btn.end-goal.burst-quick-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .burst-quick-actions .burst-end-btn.end-goal.burst-quick-btn {
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .burst-quick-last-bar {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+
+  .burst-quick-dorsal {
+    min-width: 20px;
+    height: 18px;
+    font-size: 0.7rem;
+  }
+
+  .burst-quick-name {
+    font-size: 0.76rem;
+  }
+
+  .burst-quick-actions {
+    gap: 4px;
+  }
+
+  .burst-quick-actions .burst-end-btn.burst-quick-btn {
+    min-height: 32px;
+    padding: 3px 6px;
+    font-size: 0.72rem;
+    gap: 4px;
+  }
+
+  .burst-quick-actions .burst-end-btn.burst-quick-btn svg,
+  .burst-quick-actions .burst-end-btn.end-goal.burst-quick-btn svg {
+    width: 13px;
+    height: 13px;
+  }
 }
 
 .picker-extra-toggle.active {
